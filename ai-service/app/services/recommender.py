@@ -263,69 +263,161 @@ class RecommenderService:
         )
 
     def get_recommendations(self, request: RecommendationsRequest) -> RecommendationsResponse:
-        """Retrieve personalized book recommendations with Cold-Start & LightGBM re-ranking."""
+        """Retrieve personalized book recommendations combining explicit user interests,
+        newly imported arrivals matching those interests, EMA user vector, and LightGBM re-ranking."""
         exclude_set: set[int] = {int(x) for x in request.exclude_biblio_ids}
         try:
             exclude_set.update(self._mysql.fetch_user_bookmarked_ids(request.user_id))
         except Exception as exc:
             logger.debug("Optional bookmarked ID lookup skipped: %s", exc)
 
+        clean_interests = [kw.strip() for kw in request.interests if kw and kw.strip()]
         user_pid = deterministic_user_point_id(request.user_id)
         user_vec = self._vectors.get_vector(self._vectors.users_collection, user_pid)
 
         strategy = "personalized_ema"
-        reason = "ตรงกับความสนใจและประวัติการอ่านของคุณ"
-        query_vec = user_vec
+        default_reason = "ตรงกับความสนใจและประวัติการอ่านของคุณ"
 
-        if query_vec is None:
-            cold_parts: list[str] = [kw.strip() for kw in request.interests if kw and kw.strip()]
-            if request.faculty and request.faculty.strip():
-                cold_parts.append(request.faculty.strip())
-            if cold_parts:
-                strategy = "cold_start_profile"
-                reason = "แนะนำตามหัวข้อที่สนใจและสาขา/คณะของคุณ"
-                query_vec = self._embedder.embed_query(" ".join(cold_parts))
-            else:
-                strategy = "cold_start_popular"
-                reason = "หนังสือยอดนิยมและเข้าใหม่ในห้องสมุด"
+        # 1. Collect vector candidates from BOTH explicit user interests AND EMA user vector
+        candidate_scores: dict[int, dict[str, Any]] = {}
 
-        candidates: list[dict[str, Any]] = []
-        if query_vec is not None:
-            hits = self._vectors.search_books(query_vec, limit=max(request.limit * 4, 40))
-            hit_ids = [
-                int(h.payload["biblio_id"])
-                for h in hits
-                if h.payload.get("biblio_id") is not None and int(h.payload["biblio_id"]) not in exclude_set
-            ]
-            db_meta: dict[int, dict[str, Any]] = {}
-            try:
-                db_meta = self._mysql.fetch_biblios_by_ids(hit_ids)
-            except Exception as exc:
-                logger.debug("MySQL metadata hydration skipped in recommendations: %s", exc)
+        if clean_interests:
+            strategy = "personalized_interests" if user_vec is not None else "interest_matched"
+            per_kw_limit = max(12, request.limit * 2)
+            for kw in clean_interests[:8]:
+                kw_vec = self._embedder.embed_query(kw)
+                kw_hits = self._vectors.search_books(kw_vec, limit=per_kw_limit)
+                for rank, hit in enumerate(kw_hits, start=1):
+                    raw_bid = hit.payload.get("biblio_id")
+                    if raw_bid is None:
+                        continue
+                    bid = int(raw_bid)
+                    if bid in exclude_set:
+                        continue
+                    sim = float(hit.score)
+                    existing = candidate_scores.get(bid)
+                    rrf_part = 1.0 / (60 + rank)
+                    if existing is None:
+                        candidate_scores[bid] = {
+                            "biblio_id": bid,
+                            "rrf_score": rrf_part,
+                            "semantic_score": sim,
+                            "user_book_cosine": sim,
+                            "matched_keyword": kw,
+                            "interest_boost": 0.025 + min(0.025, max(0.0, sim) * 0.03),
+                            "payload": hit.payload,
+                        }
+                    else:
+                        existing["rrf_score"] += rrf_part
+                        if sim > existing["semantic_score"]:
+                            existing["semantic_score"] = sim
+                            existing["matched_keyword"] = kw
 
-            for rank, hit in enumerate(hits, start=1):
+        if user_vec is not None:
+            ema_hits = self._vectors.search_books(user_vec, limit=max(request.limit * 3, 36))
+            for rank, hit in enumerate(ema_hits, start=1):
                 raw_bid = hit.payload.get("biblio_id")
                 if raw_bid is None:
                     continue
                 bid = int(raw_bid)
                 if bid in exclude_set:
                     continue
-                if db_meta and bid not in db_meta:
-                    continue
-                meta = db_meta.get(bid) or hit.payload
-                candidates.append(
-                    {
+                sim = float(hit.score)
+                rrf_part = 1.0 / (60 + rank)
+                existing = candidate_scores.get(bid)
+                if existing is None:
+                    candidate_scores[bid] = {
                         "biblio_id": bid,
-                        "rrf_score": round(1.0 / (60 + rank), 8),
-                        "semantic_score": round(float(hit.score), 6),
-                        "keyword_score": 0.0,
-                        "user_book_cosine": round(float(hit.score), 6),
-                        "popularity_score": float(meta.get("popularity_score") or 0.0),
-                        "avg_rating": float(meta.get("avg_rating") or 0.0),
-                        "rating_count": int(meta.get("rating_count") or 0),
-                        "pub_year": meta.get("pub_year"),
+                        "rrf_score": rrf_part,
+                        "semantic_score": sim,
+                        "user_book_cosine": sim,
+                        "matched_keyword": None,
+                        "interest_boost": 0.0,
+                        "payload": hit.payload,
                     }
-                )
+                else:
+                    existing["rrf_score"] += rrf_part
+                    existing["user_book_cosine"] = max(existing["user_book_cosine"], sim)
+        elif not clean_interests and request.faculty and request.faculty.strip():
+            strategy = "cold_start_profile"
+            default_reason = f"แนะนำตามสาขา/คณะ {request.faculty.strip()}"
+            fac_vec = self._embedder.embed_query(request.faculty.strip())
+            fac_hits = self._vectors.search_books(fac_vec, limit=max(request.limit * 3, 30))
+            for rank, hit in enumerate(fac_hits, start=1):
+                raw_bid = hit.payload.get("biblio_id")
+                if raw_bid is None:
+                    continue
+                bid = int(raw_bid)
+                if bid in exclude_set:
+                    continue
+                sim = float(hit.score)
+                candidate_scores[bid] = {
+                    "biblio_id": bid,
+                    "rrf_score": 1.0 / (60 + rank),
+                    "semantic_score": sim,
+                    "user_book_cosine": sim,
+                    "matched_keyword": None,
+                    "interest_boost": 0.0,
+                    "payload": hit.payload,
+                }
+        elif not clean_interests:
+            strategy = "cold_start_popular"
+            default_reason = "หนังสือยอดนิยมและเข้าใหม่ในห้องสมุด"
+
+        # 2. Hydrate metadata from MySQL and check lexical interest hits & recency
+        all_hit_ids = list(candidate_scores.keys())
+        db_meta: dict[int, dict[str, Any]] = {}
+        if all_hit_ids:
+            try:
+                db_meta = self._mysql.fetch_biblios_by_ids(all_hit_ids)
+            except Exception as exc:
+                logger.debug("MySQL metadata hydration skipped in recommendations: %s", exc)
+
+        candidates: list[dict[str, Any]] = []
+        for bid, entry in candidate_scores.items():
+            if db_meta and bid not in db_meta:
+                continue
+            meta = db_meta.get(bid) or entry.get("payload") or {}
+            searchable = " ".join(
+                [
+                    str(meta.get("title") or ""),
+                    str(meta.get("subtitle") or ""),
+                    " ".join(str(s) for s in (meta.get("subjects") or []))
+                    if isinstance(meta.get("subjects"), list)
+                    else str(meta.get("subjects") or ""),
+                    str(meta.get("abstract") or ""),
+                ]
+            ).lower()
+
+            matched_kw = entry.get("matched_keyword")
+            lexical_boost = 0.0
+            for kw in clean_interests:
+                if kw.lower() in searchable:
+                    matched_kw = kw
+                    lexical_boost = 0.05
+                    break
+
+            reason_txt = (
+                f"ตรงหัวข้อที่สนใจ: {matched_kw}"
+                if matched_kw
+                else default_reason
+            )
+
+            candidates.append(
+                {
+                    "biblio_id": bid,
+                    "rrf_score": round(float(entry["rrf_score"]), 8),
+                    "semantic_score": round(float(entry["semantic_score"]), 6),
+                    "keyword_score": 10.0 if lexical_boost > 0 else 0.0,
+                    "user_book_cosine": round(float(entry["user_book_cosine"]), 6),
+                    "popularity_score": float(meta.get("popularity_score") or 0.0),
+                    "avg_rating": float(meta.get("avg_rating") or 0.0),
+                    "rating_count": int(meta.get("rating_count") or 0),
+                    "pub_year": meta.get("pub_year"),
+                    "interest_boost": float(entry.get("interest_boost") or 0.0) + lexical_boost,
+                    "reason": reason_txt,
+                }
+            )
 
         # Fallback to popular/recent MySQL biblios if vector store had insufficient results
         if len(candidates) < request.limit:
@@ -347,16 +439,23 @@ class RecommenderService:
                             "avg_rating": float(row.get("avg_rating") or 0.0),
                             "rating_count": int(row.get("rating_count") or 0),
                             "pub_year": row.get("pub_year"),
+                            "interest_boost": 0.0,
+                            "reason": default_reason,
                         }
                     )
             except Exception as exc:
                 logger.debug("Popular fallback query skipped: %s", exc)
 
         ranked = self._reranker.rerank(
-            query=" ".join(request.interests),
+            query=" ".join(clean_interests),
             user_id=request.user_id,
             candidates=candidates,
         )
+        for row in ranked:
+            boost = float(row.get("interest_boost") or 0.0)
+            if boost > 0.0:
+                row["final_score"] = round(float(row["final_score"]) + boost, 8)
+        ranked.sort(key=lambda x: float(x["final_score"]), reverse=True)
 
         return RecommendationsResponse(
             user_id=request.user_id,
@@ -365,7 +464,7 @@ class RecommenderService:
                 RecommendationItem(
                     biblio_id=int(row["biblio_id"]),
                     score=float(row["final_score"]),
-                    reason=reason,
+                    reason=str(row.get("reason") or default_reason),
                 )
                 for row in ranked[: request.limit]
             ],

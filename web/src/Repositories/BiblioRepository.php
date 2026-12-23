@@ -513,17 +513,29 @@ final class BiblioRepository
     public function findColdStartRecommendations(array $keywords, ?string $faculty = null, int $limit = 12): array
     {
         $safeLimit = max(1, min(30, $limit));
-        $primaryKeyword = '';
+        $cleanKeywords = [];
         foreach ($keywords as $kw) {
             $trimmed = trim($kw);
-            if ($trimmed !== '') {
-                $primaryKeyword = $trimmed;
-                break;
+            if ($trimmed !== '' && !in_array($trimmed, $cleanKeywords, true)) {
+                $cleanKeywords[] = $trimmed;
+                if (count($cleanKeywords) >= 5) {
+                    break;
+                }
             }
         }
         $cleanFaculty = $faculty !== null ? trim($faculty) : '';
-        $kwLike = $primaryKeyword !== '' ? ('%' . $primaryKeyword . '%') : null;
         $facLike = $cleanFaculty !== '' ? ('%' . $cleanFaculty . '%') : null;
+
+        $kwScoreParts = [];
+        foreach ($cleanKeywords as $idx => $_kw) {
+            $kwScoreParts[] = sprintf(
+                'CASE WHEN (b.title LIKE :kw_t_%d OR CAST(b.subjects AS CHAR) LIKE :kw_s_%d OR b.abstract LIKE :kw_a_%d) THEN 4 ELSE 0 END',
+                $idx,
+                $idx,
+                $idx
+            );
+        }
+        $kwScoreExpr = $kwScoreParts !== [] ? implode(' + ', $kwScoreParts) : '0';
 
         $stmt = $this->pdo->prepare(
             'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
@@ -535,16 +547,19 @@ final class BiblioRepository
              LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
              WHERE b.is_active = 1
              ORDER BY
-               CASE WHEN :kw_chk IS NOT NULL AND (b.title LIKE :kw_title OR CAST(b.subjects AS CHAR) LIKE :kw_subj) THEN 3 ELSE 0 END
-               + CASE WHEN :fac_chk IS NOT NULL AND (b.title LIKE :fac_title OR CAST(b.subjects AS CHAR) LIKE :fac_subj) THEN 1 ELSE 0 END DESC,
+               (' . $kwScoreExpr . '
+               + CASE WHEN :fac_chk IS NOT NULL AND (b.title LIKE :fac_title OR CAST(b.subjects AS CHAR) LIKE :fac_subj) THEN 1 ELSE 0 END) DESC,
+               b.imported_at DESC,
                b.popularity_score DESC,
-               b.avg_rating DESC,
-               b.imported_at DESC
+               b.avg_rating DESC
              LIMIT :limit'
         );
-        $stmt->bindValue(':kw_chk', $kwLike, $kwLike === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
-        $stmt->bindValue(':kw_title', $kwLike, $kwLike === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
-        $stmt->bindValue(':kw_subj', $kwLike, $kwLike === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+        foreach ($cleanKeywords as $idx => $kw) {
+            $kwLike = '%' . $kw . '%';
+            $stmt->bindValue(':kw_t_' . $idx, $kwLike, PDO::PARAM_STR);
+            $stmt->bindValue(':kw_s_' . $idx, $kwLike, PDO::PARAM_STR);
+            $stmt->bindValue(':kw_a_' . $idx, $kwLike, PDO::PARAM_STR);
+        }
         $stmt->bindValue(':fac_chk', $facLike, $facLike === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $stmt->bindValue(':fac_title', $facLike, $facLike === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $stmt->bindValue(':fac_subj', $facLike, $facLike === null ? PDO::PARAM_NULL : PDO::PARAM_STR);

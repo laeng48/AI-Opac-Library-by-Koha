@@ -42,7 +42,48 @@ final class MemberController
             $interestRows
         ));
 
-        $items = [];
+        // 1. Prioritize newly imported books that matched this user's saved interests (from notifications)
+        $newArrivalItems = [];
+        $seenBiblioIds = [];
+        try {
+            $notifRows = $this->userRepository->getUserNotifications($userId, min(10, $limit));
+            $notifBiblioIds = [];
+            $notifMetaByBid = [];
+            foreach ($notifRows as $nr) {
+                $nbid = isset($nr['biblio_id']) ? (int) $nr['biblio_id'] : 0;
+                if ($nbid > 0 && !isset($notifMetaByBid[$nbid])) {
+                    $notifBiblioIds[] = $nbid;
+                    $notifMetaByBid[$nbid] = [
+                        'matched_keyword' => is_string($nr['matched_keyword'] ?? null) ? trim((string) $nr['matched_keyword']) : null,
+                        'similarity_score' => (float) ($nr['similarity_score'] ?? 0.9),
+                        'is_read' => !empty($nr['is_read']),
+                    ];
+                }
+            }
+            if ($notifBiblioIds !== []) {
+                $notifBiblioMap = $this->biblioRepository->findByIds($notifBiblioIds);
+                foreach ($notifBiblioIds as $nbid) {
+                    if (!isset($notifBiblioMap[$nbid])) {
+                        continue;
+                    }
+                    $meta = $notifMetaByBid[$nbid];
+                    $kw = $meta['matched_keyword'];
+                    $formatted = $this->formatBookCard($notifBiblioMap[$nbid]);
+                    $formatted['recommendation_score'] = $meta['similarity_score'];
+                    $formatted['is_new_arrival'] = true;
+                    $formatted['matched_keyword'] = $kw;
+                    $formatted['recommendation_reason'] = $kw !== null && $kw !== ''
+                        ? ('หนังสือเข้าใหม่ · ตรงหัวข้อที่สนใจ: ' . $kw)
+                        : 'หนังสือเข้าใหม่ตรงกับความสนใจของคุณ';
+                    $newArrivalItems[] = $formatted;
+                    $seenBiblioIds[$nbid] = true;
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[OPAC-MEMBER] New-arrival recommendation merge warning: ' . $e->getMessage());
+        }
+
+        $items = $newArrivalItems;
         $source = 'cold_start_fallback';
 
         try {
@@ -61,7 +102,7 @@ final class MemberController
                         continue;
                     }
                     $bid = (int) $entry['biblio_id'];
-                    if ($bid > 0) {
+                    if ($bid > 0 && !isset($seenBiblioIds[$bid])) {
                         $rankedIds[] = $bid;
                         $scoreMap[$bid] = [
                             'score' => (float) ($entry['score'] ?? $entry['final_score'] ?? 0.0),
@@ -77,8 +118,14 @@ final class MemberController
                     }
                     $formatted = $this->formatBookCard($biblioMap[$bid]);
                     $formatted['recommendation_score'] = $scoreMap[$bid]['score'];
-                    $formatted['recommendation_reason'] = $scoreMap[$bid]['reason'];
+                    $formatted['is_new_arrival'] = false;
+                    $formatted['matched_keyword'] = $this->findMatchedInterestKeyword($biblioMap[$bid], $interestKeywords);
+                    $formatted['recommendation_reason'] = $scoreMap[$bid]['reason']
+                        ?? ($formatted['matched_keyword'] !== null
+                            ? ('ตรงหัวข้อที่สนใจ: ' . $formatted['matched_keyword'])
+                            : 'ตรงกับความสนใจและประวัติการอ่านของคุณ');
                     $items[] = $formatted;
+                    $seenBiblioIds[$bid] = true;
                 }
 
                 if ($items !== []) {
@@ -90,20 +137,35 @@ final class MemberController
             error_log('[OPAC-MEMBER] Recommendation AI fallback: ' . $e->getMessage());
         }
 
-        if ($items === []) {
+        if (count($items) < $limit) {
             $fallbackRows = $this->biblioRepository->findColdStartRecommendations($interestKeywords, $faculty, $limit);
             foreach ($fallbackRows as $row) {
+                $bid = (int) ($row['id'] ?? 0);
+                if ($bid <= 0 || isset($seenBiblioIds[$bid])) {
+                    continue;
+                }
+                $matchedKw = $this->findMatchedInterestKeyword($row, $interestKeywords);
                 $formatted = $this->formatBookCard($row);
                 $formatted['recommendation_score'] = (float) ($row['popularity_score'] ?? 0.0);
-                $formatted['recommendation_reason'] = $interestKeywords !== []
-                    ? 'Matched your selected interests'
-                    : ($faculty !== null ? ('Popular in ' . $faculty) : 'Popular in library');
+                $formatted['is_new_arrival'] = false;
+                $formatted['matched_keyword'] = $matchedKw;
+                $formatted['recommendation_reason'] = $matchedKw !== null
+                    ? ('ตรงหัวข้อที่สนใจ: ' . $matchedKw)
+                    : ($faculty !== null && $faculty !== '' ? ('แนะนำสำหรับคณะ ' . $faculty) : 'หนังสือยอดนิยมและเข้าใหม่ในห้องสมุด');
                 $items[] = $formatted;
+                $seenBiblioIds[$bid] = true;
+                if (count($items) >= $limit) {
+                    break;
+                }
             }
         }
 
+        $items = array_slice($items, 0, $limit);
+
         return Response::success([
             'source' => $source,
+            'interests' => $interestKeywords,
+            'new_arrivals_count' => count($newArrivalItems),
             'items' => $items,
             'summary' => [
                 'bookmarks_count' => $this->userRepository->countUserBookmarks($userId),
@@ -111,6 +173,31 @@ final class MemberController
                 'unread_notifications_count' => $this->userRepository->countUnreadNotifications($userId),
             ],
         ]);
+    }
+
+    /**
+     * @param array<string, mixed> $biblio
+     * @param list<string> $keywords
+     */
+    private function findMatchedInterestKeyword(array $biblio, array $keywords): ?string
+    {
+        if ($keywords === []) {
+            return null;
+        }
+        $haystack = mb_strtolower(
+            (string) ($biblio['title'] ?? '') . ' '
+            . (string) ($biblio['subtitle'] ?? '') . ' '
+            . (is_string($biblio['subjects'] ?? null) ? $biblio['subjects'] : json_encode($biblio['subjects'] ?? [], JSON_UNESCAPED_UNICODE)) . ' '
+            . (string) ($biblio['abstract'] ?? ''),
+            'UTF-8'
+        );
+        foreach ($keywords as $kw) {
+            $clean = trim($kw);
+            if ($clean !== '' && str_contains($haystack, mb_strtolower($clean, 'UTF-8'))) {
+                return $clean;
+            }
+        }
+        return null;
     }
 
     /**

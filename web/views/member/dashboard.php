@@ -126,6 +126,7 @@ $faculty = (string) ($user['faculty'] ?? '');
         </div>
 
         <!-- Skeleton Loading -->
+        <div id="opacActiveInterestsBar" class="d-none mb-3"></div>
         <div id="opacRecsSkeleton" class="row g-3" aria-hidden="true">
             <?php for ($i = 0; $i < 6; $i++): ?>
                 <div class="col-md-6 col-lg-4">
@@ -335,12 +336,36 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             if (modeNote) {
-                if (source.includes('personalized') || source.includes('vector')) {
+                var newArrCount = Number(data.new_arrivals_count || 0);
+                if (newArrCount > 0) {
+                    modeNote.textContent = 'พบหนังสือเข้าใหม่ ' + newArrCount + ' เล่มที่ตรงกับหัวข้อที่คุณสนใจ ผสานกับคำแนะนำจาก AI';
+                } else if (source.includes('interest')) {
+                    modeNote.textContent = 'คัดสรรจากหัวข้อที่คุณสนใจ + User Interest Vector และ LightGBM Re-ranker';
+                } else if (source.includes('personalized') || source.includes('vector')) {
                     modeNote.textContent = 'คัดสรรจาก User Interest Vector + LightGBM Re-ranker ของคุณ';
-                } else if (source.includes('cold') || source.includes('interest')) {
+                } else if (source.includes('cold')) {
                     modeNote.textContent = 'คัดสรรจากหัวข้อที่สนใจและคณะของคุณ (Cold-Start AI)';
                 } else {
                     modeNote.textContent = 'หนังสือแนะนำยอดนิยมและเกี่ยวข้องกับความสนใจของคุณ';
+                }
+            }
+
+            var interestsBar = document.getElementById('opacActiveInterestsBar');
+            if (interestsBar) {
+                var kws = Array.isArray(data.interests) ? data.interests : [];
+                if (kws.length > 0) {
+                    var chips = kws.map(function (kw) {
+                        return '<a href="' + api.escapeHtml(api.url('/?q=' + encodeURIComponent(kw))) + '" class="badge rounded-pill text-bg-primary-subtle text-primary border border-primary-subtle text-decoration-none px-2 py-1">' +
+                            '<i class="bi bi-tag-fill me-1"></i>' + api.escapeHtml(kw) + '</a>';
+                    }).join(' ');
+                    interestsBar.innerHTML =
+                        '<div class="d-flex flex-wrap align-items-center gap-2 small">' +
+                        '<span class="text-body-secondary fw-semibold">หัวข้อที่สนใจของคุณ:</span> ' + chips +
+                        ' <a href="' + api.escapeHtml(api.url('/member/interests')) + '" class="small text-decoration-none ms-1"><i class="bi bi-plus-circle me-1"></i>จัดการหัวข้อ</a>' +
+                        '</div>';
+                    interestsBar.classList.remove('d-none');
+                } else {
+                    interestsBar.classList.add('d-none');
                 }
             }
 
@@ -362,13 +387,29 @@ document.addEventListener('DOMContentLoaded', function () {
                     var callNo = book.call_number ? api.escapeHtml(book.call_number) : '';
                     var avgRating = Number(book.avg_rating || 0);
                     var ratingCount = Number(book.rating_count || 0);
+                    var isNewArrival = Boolean(book.is_new_arrival);
+                    var reasonText = book.recommendation_reason ? String(book.recommendation_reason) : '';
+
+                    var topBadges = '';
+                    if (isNewArrival) {
+                        topBadges += '<span class="badge text-bg-success"><i class="bi bi-sparkles me-1"></i>หนังสือเข้าใหม่</span> ';
+                    }
+                    if (pubYear) {
+                        topBadges += '<span class="badge text-bg-light border text-body">' + pubYear + '</span>';
+                    }
+
+                    var reasonHtml = reasonText
+                        ? '<div class="small mb-2 ' + (isNewArrival ? 'text-success fw-medium' : 'text-primary') + '">' +
+                          '<i class="bi ' + (isNewArrival ? 'bi-bell-fill' : 'bi-stars') + ' me-1"></i>' +
+                          api.escapeHtml(reasonText) + '</div>'
+                        : '';
 
                     var col = document.createElement('div');
                     col.className = 'col-md-6 col-lg-4';
                     col.innerHTML =
-                        '<article class="opac-card opac-book-card p-3 h-100 d-flex flex-column">' +
+                        '<article class="opac-card opac-book-card p-3 h-100 d-flex flex-column' + (isNewArrival ? ' border-success-subtle' : '') + '">' +
                         '<div class="d-flex justify-content-between align-items-start gap-2 mb-2">' +
-                        (pubYear ? '<span class="badge text-bg-light border text-body">' + pubYear + '</span>' : '<span></span>') +
+                        '<div class="d-flex flex-wrap gap-1">' + topBadges + '</div>' +
                         (ratingCount > 0 ? '<span class="badge text-bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>' + avgRating.toFixed(1) + '</span>' : '') +
                         '</div>' +
                         '<h3 class="h6 fw-bold mb-1">' +
@@ -376,6 +417,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         'data-track-biblio-id="' + id + '" data-track-event="rec_click" data-track-rank="' + (index + 1) + '">' +
                         title + '</a></h3>' +
                         '<div class="small text-body-secondary mb-2">' + author + '</div>' +
+                        reasonHtml +
                         (callNo ? '<div class="small mb-3"><code>' + callNo + '</code></div>' : '') +
                         '<div class="mt-auto pt-2 border-top d-flex align-items-center justify-content-between gap-2">' +
                         '<a href="' + api.escapeHtml(detailUrl) + '" class="btn btn-sm btn-outline-primary rounded-pill px-3" ' +
