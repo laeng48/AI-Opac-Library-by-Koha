@@ -863,6 +863,14 @@
         const btnRefresh = document.getElementById('btnRefreshSystem');
         const btnCheck = document.getElementById('btnCheckSystemUpdates');
         const pullForm = document.getElementById('formPullOllamaModel');
+        const btnClosePull = document.getElementById('btnClosePullProgress');
+
+        if (btnClosePull) {
+            btnClosePull.addEventListener('click', function () {
+                const box = document.getElementById('ollamaPullProgressBox');
+                if (box) box.classList.add('d-none');
+            });
+        }
 
         if (btnRefresh) {
             btnRefresh.addEventListener('click', function () {
@@ -988,12 +996,10 @@
             }
         }
 
-        // Render active pull job if running
+        // Render active pull job only while running/queued (do not re-show old completed banner on reload)
         if (data.pull_job && (data.pull_job.status === 'running' || data.pull_job.status === 'queued')) {
             renderPullProgress(data.pull_job);
             startPullPolling(data.pull_job.job_id);
-        } else if (data.pull_job && data.pull_job.status === 'completed') {
-            renderPullProgress(data.pull_job);
         }
 
         // Render Ollama Models Table
@@ -1100,12 +1106,26 @@
         box.classList.remove('d-none');
 
         const pct = Math.max(0, Math.min(100, Number(job.percent || 0)));
+        const iconEl = document.getElementById('pullJobIcon');
+        const labelEl = document.getElementById('pullJobTitleLabel');
         const modelEl = document.getElementById('pullJobModel');
         const pctEl = document.getElementById('pullJobPercentText');
         const barEl = document.getElementById('pullJobProgressBar');
         const msgEl = document.getElementById('pullJobMessage');
         const bytesEl = document.getElementById('pullJobBytes');
 
+        if (iconEl) {
+            iconEl.className = job.status === 'completed'
+                ? 'bi bi-check-circle-fill text-success me-1'
+                : (job.status === 'failed'
+                    ? 'bi bi-x-circle-fill text-danger me-1'
+                    : 'bi bi-arrow-down-circle-fill text-primary me-1');
+        }
+        if (labelEl) {
+            labelEl.textContent = job.status === 'completed'
+                ? 'อัปเดต/ดาวน์โหลดเสร็จสมบูรณ์:'
+                : (job.status === 'failed' ? 'อัปเดต/ดาวน์โหลดล้มเหลว:' : 'กำลังดึงโมเดล:');
+        }
         if (modelEl) modelEl.textContent = job.model || '-';
         if (pctEl) pctEl.textContent = pct + '%';
         if (barEl) {
@@ -1151,6 +1171,10 @@
                     pullPollTimer = null;
                     if (job.status === 'completed') {
                         api.toast('อัปเดตโมเดล ' + (job.model || '') + ' เสร็จสมบูรณ์', 'success');
+                        window.setTimeout(function () {
+                            const box = document.getElementById('ollamaPullProgressBox');
+                            if (box && !pullPollTimer) box.classList.add('d-none');
+                        }, 6000);
                     } else if (job.status === 'failed') {
                         api.toast('อัปเดตโมเดลล้มเหลว: ' + (job.error || ''), 'error');
                     }

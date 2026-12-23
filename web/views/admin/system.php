@@ -101,10 +101,13 @@ declare(strict_types=1);
         <div id="ollamaPullProgressBox" class="border rounded-3 p-3 mb-3 bg-body-tertiary d-none">
             <div class="d-flex justify-content-between align-items-center mb-1 small">
                 <span class="fw-semibold">
-                    <i class="bi bi-arrow-down-circle-fill text-primary me-1"></i>
-                    กำลังดึงโมเดล: <code id="pullJobModel">-</code>
+                    <i id="pullJobIcon" class="bi bi-arrow-down-circle-fill text-primary me-1"></i>
+                    <span id="pullJobTitleLabel">กำลังดึงโมเดล:</span> <code id="pullJobModel">-</code>
                 </span>
-                <span id="pullJobPercentText" class="fw-bold font-monospace">0%</span>
+                <div class="d-flex align-items-center gap-2">
+                    <span id="pullJobPercentText" class="fw-bold font-monospace">0%</span>
+                    <button type="button" id="btnClosePullProgress" class="btn-close" style="font-size: 0.65rem;" aria-label="ปิดแถบสถานะ"></button>
+                </div>
             </div>
             <div class="progress mb-2" style="height: 10px;">
                 <div id="pullJobProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%;"></div>
