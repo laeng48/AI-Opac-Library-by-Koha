@@ -19,7 +19,7 @@ A production-ready, AI-powered university library OPAC designed to integrate wit
 > 6. การติดตั้ง Qdrant Vector DB และสมอง AI (Local Ollama หรือ OpenAI-Compatible API Key)
 > 7. การตั้งค่า Web Server (เลือกได้ทั้ง **Apache 2.4** หรือ **Nginx + PHP-FPM**)
 > 8. การเปิดใช้งาน HTTPS (TLS / Certbot) และ Firewall (UFW)
-> 9. การตั้ง Cron Job สำหรับ Backup รายวัน, AI Auto-Retrain และการกำหนดสิทธิ์ Admin คนแรก
+> 9. การตั้ง Cron Job สำหรับ Backup รายวัน, AI Auto-Retrain, การกำหนดสิทธิ์ Admin คนแรก และการตั้ง `sudoers` สำหรับหน้า **Admin → System & AI Models (`/admin/system`)**
 > 10. การตรวจสอบความพร้อมของบริการและตารางแก้ปัญหาที่พบบ่อย (Troubleshooting)
 > 11. การติดตั้งแบบ All-in-One ด้วย **Docker Compose**
 > 12. การรัน Python และคู่มือพัฒนา "สมอง AI" (AI Brain Lifecycle & Self-Learning Retrain)

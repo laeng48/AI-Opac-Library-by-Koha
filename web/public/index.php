@@ -120,6 +120,7 @@ if (class_exists(PageController::class)) {
         $router->get('/admin/ai-training', [$pageController, 'adminAiTraining'], [$authMiddleware->optional()]);
         $router->get('/admin/zero-results', [$pageController, 'adminZeroResults'], [$authMiddleware->optional()]);
         $router->get('/admin/users', [$pageController, 'adminUsers'], [$authMiddleware->optional()]);
+        $router->get('/admin/system', [$pageController, 'adminSystem'], [$authMiddleware->optional()]);
     }
 }
 
@@ -285,6 +286,30 @@ $router->get('/api/v1/admin/users', [$adminController, 'listUsers'], [
     $authMiddleware->requireAdmin(),
 ]);
 $router->patch('/api/v1/admin/users', [$adminController, 'updateUser'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/system/status', [$adminController, 'systemStatus'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/system/ollama/pull', [$adminController, 'pullOllamaModel'], [
+    $retrainRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/system/ollama/pull-status', [$adminController, 'ollamaPullStatus'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/system/ollama/switch', [$adminController, 'switchOllamaModel'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/system/ollama/delete', [$adminController, 'deleteOllamaModel'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/system/services/action', [$adminController, 'triggerServiceAction'], [
+    $retrainRateLimit->handle(),
     $csrf->middleware(),
     $authMiddleware->requireAdmin(),
 ]);

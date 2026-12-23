@@ -359,6 +359,29 @@ final class PageController
     }
 
     /**
+     * GET /admin/system
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminSystem(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/system');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/system', [
+            'title' => 'System & AI Models',
+            'activeAdminNav' => 'system',
+            'user' => $user,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
      * GET /admin/users
      *
      * @param array<string, mixed> $request

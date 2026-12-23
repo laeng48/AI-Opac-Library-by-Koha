@@ -1154,6 +1154,43 @@ sudo certbot --nginx -d opac.university.ac.th --redirect --hsts</code></pre>
           <li>หรือใส่ Group DN ใน <code>LDAP_ADMIN_GROUP_DN</code> ในไฟล์ <code>.env</code> เพื่อให้สมาชิกกลุ่ม AD นั้นได้สิทธิ์ Admin อัตโนมัติ</li>
           <li>จากนั้นเข้าหน้า <code>https://opac.university.ac.th/admin/marc-import</code> เพื่ออัปโหลดไฟล์ <code>.mrc</code> จาก Koha เข้าสู่ระบบได้เลย</li>
         </ol>
+
+        <h3>9.3 ตั้งค่าสิทธิ์ Sudoers สำหรับหน้า Admin → System &amp; AI Models (<code>/admin/system</code>)</h3>
+        <p>หน้า <code>/admin/system</code> ช่วยให้ผู้ดูแลระบบสามารถเช็คเวอร์ชันและสั่งอัปเดต/สลับโมเดล <strong>Ollama</strong> รวมถึงดูสถานะและสั่ง <code>restart</code> / <code>reload</code> บริการหลังบ้านผ่านหน้าเว็บได้ทันที โดยใช้ Whitelist อย่างเข้มงวดเพื่อความปลอดภัย:</p>
+        <div class="callout warn">
+          <strong>หมายเหตุสำคัญ:</strong> การเช็ค/อัปเดตโมเดล Ollama ผ่านหน้าเว็บ<strong>ไม่ต้องใช้ sudo</strong> แต่หากต้องการให้กดปุ่ม <strong>Restart / Reload Service</strong> บนหน้าเว็บได้ ต้องตั้งค่า 2 ขั้นตอนด้านล่างบน Ubuntu Server
+        </div>
+        <ol>
+          <li>สร้างไฟล์ Whitelist <code>/etc/sudoers.d/opac-service-control</code> ให้ผู้ใช้ <code>opac-ai</code> (หรือ <code>www-data</code> หากใช้ user นั้นรัน <code>opac-ai.service</code>) รันได้เฉพาะคำสั่ง <code>systemctl</code> ของบริการที่อนุญาตเท่านั้น:
+            <pre><button class="copy-btn" onclick="copyCode(this)">คัดลอก</button><code>sudo tee /etc/sudoers.d/opac-service-control &gt; /dev/null &lt;&lt;'EOF'
+# Whitelisted systemd controls for AI OPAC Admin (/admin/system)
+Defaults:opac-ai !requiretty
+opac-ai ALL=(root) NOPASSWD: \
+    /usr/bin/systemctl restart opac-ai.service, \
+    /usr/bin/systemctl restart ollama.service, \
+    /usr/bin/systemctl restart qdrant.service, \
+    /usr/bin/systemctl reload php8.2-fpm.service, \
+    /usr/bin/systemctl restart php8.2-fpm.service, \
+    /usr/bin/systemctl reload nginx.service, \
+    /usr/bin/systemctl restart nginx.service, \
+    /usr/bin/systemctl reload apache2.service, \
+    /usr/bin/systemctl restart apache2.service, \
+    /usr/bin/systemctl restart mysql.service
+EOF
+
+# ตั้งสิทธิ์ 0440 และตรวจสอบความถูกต้องของไวยากรณ์ (ห้ามข้าม!)
+sudo chmod 0440 /etc/sudoers.d/opac-service-control
+sudo visudo -cf /etc/sudoers.d/opac-service-control</code></pre>
+          </li>
+          <li>หากในไฟล์ <code>/etc/systemd/system/opac-ai.service</code> มีบรรทัด <code>NoNewPrivileges=true</code> ให้เปลี่ยนเป็น <code>NoNewPrivileges=false</code> (เพื่อให้ <code>sudo -n systemctl</code> ทำงานได้) แล้วรีโหลด systemd:
+            <pre><button class="copy-btn" onclick="copyCode(this)">คัดลอก</button><code>sudo sed -i 's/^NoNewPrivileges=true/NoNewPrivileges=false/' /etc/systemd/system/opac-ai.service
+sudo systemctl daemon-reload
+sudo systemctl restart opac-ai.service</code></pre>
+          </li>
+          <li>ทดสอบสิทธิ์จากเครื่องเซิร์ฟเวอร์ (ต้องไม่ถามรหัสผ่าน):
+            <pre><button class="copy-btn" onclick="copyCode(this)">คัดลอก</button><code>sudo -u opac-ai sudo -n /usr/bin/systemctl reload nginx.service &amp;&amp; echo "OK"</code></pre>
+          </li>
+        </ol>
       </section>
 
       <!-- 10. Verification & Troubleshooting -->

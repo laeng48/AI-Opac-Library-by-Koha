@@ -29,6 +29,13 @@ from app.services.recommender import (
     UserVectorUpdateRequest,
     UserVectorUpdateResponse,
 )
+from app.services.system_manager import (
+    OllamaDeleteRequest,
+    OllamaPullRequest,
+    OllamaSwitchRequest,
+    ServiceActionRequest,
+    SystemManagerService,
+)
 
 try:
     from apscheduler.schedulers.background import BackgroundScheduler  # type: ignore[import-not-found]
@@ -81,6 +88,11 @@ class ServiceContainer:
             settings=settings,
             mysql_client=self.mysql,
             reranker=self.reranker,
+        )
+        self.system_manager = SystemManagerService(
+            settings=settings,
+            mysql_client=self.mysql,
+            vector_store=self.vectors,
         )
 
 
@@ -261,6 +273,66 @@ def create_app(container: Optional[ServiceContainer] = None) -> FastAPI:
         svc: ServiceContainer = Depends(get_container),
     ) -> TrainRerankerResponse:
         return svc.trainer.train(payload)
+
+    @internal_router.get("/system/status")
+    async def system_status_endpoint(
+        refresh: bool = False,
+        svc: ServiceContainer = Depends(get_container),
+    ) -> dict[str, Any]:
+        return svc.system_manager.get_status(force_release_check=refresh)
+
+    @internal_router.post("/system/ollama/pull", status_code=status.HTTP_202_ACCEPTED)
+    async def system_ollama_pull_endpoint(
+        payload: OllamaPullRequest,
+        svc: ServiceContainer = Depends(get_container),
+    ) -> dict[str, Any]:
+        try:
+            return svc.system_manager.start_model_pull(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    @internal_router.get("/system/ollama/pull-status")
+    async def system_ollama_pull_status_endpoint(
+        job_id: Optional[str] = None,
+        svc: ServiceContainer = Depends(get_container),
+    ) -> dict[str, Any]:
+        return svc.system_manager.get_pull_status(job_id=job_id)
+
+    @internal_router.post("/system/ollama/switch")
+    async def system_ollama_switch_endpoint(
+        payload: OllamaSwitchRequest,
+        svc: ServiceContainer = Depends(get_container),
+    ) -> dict[str, Any]:
+        try:
+            return svc.system_manager.switch_active_model(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    @internal_router.post("/system/ollama/delete")
+    async def system_ollama_delete_endpoint(
+        payload: OllamaDeleteRequest,
+        svc: ServiceContainer = Depends(get_container),
+    ) -> dict[str, Any]:
+        try:
+            return svc.system_manager.delete_model(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    @internal_router.post("/system/services/action", status_code=status.HTTP_202_ACCEPTED)
+    async def system_service_action_endpoint(
+        payload: ServiceActionRequest,
+        svc: ServiceContainer = Depends(get_container),
+    ) -> dict[str, Any]:
+        try:
+            return svc.system_manager.schedule_service_action(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
     app.include_router(internal_router)
     return app

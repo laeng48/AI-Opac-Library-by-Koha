@@ -212,6 +212,75 @@ class AiClientService
     }
 
     /**
+     * Get Ollama model versions, installed models, background pull status, and whitelisted service statuses.
+     *
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>|null, error: ?string}
+     */
+    public function getSystemStatus(bool $refreshRelease = false): array
+    {
+        $endpoint = '/internal/system/status' . ($refreshRelease ? '?refresh=true' : '');
+        return $this->request('GET', $endpoint, null, max(10, $this->defaultTimeoutSeconds), 1);
+    }
+
+    /**
+     * Start a background Ollama model pull/update job.
+     *
+     * @param array<string, mixed> $payload
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>|null, error: ?string}
+     */
+    public function pullOllamaModel(array $payload): array
+    {
+        return $this->request('POST', '/internal/system/ollama/pull', $payload, max(10, $this->defaultTimeoutSeconds), 1);
+    }
+
+    /**
+     * Poll background Ollama model pull job progress.
+     *
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>|null, error: ?string}
+     */
+    public function getOllamaPullStatus(?string $jobId = null): array
+    {
+        $endpoint = '/internal/system/ollama/pull-status';
+        if ($jobId !== null && $jobId !== '') {
+            $endpoint .= '?job_id=' . rawurlencode($jobId);
+        }
+        return $this->request('GET', $endpoint, null, max(5, $this->defaultTimeoutSeconds), 1);
+    }
+
+    /**
+     * Hot-switch the active LLM_MODEL in Python AI service (and optionally persist to .env).
+     *
+     * @param array<string, mixed> $payload
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>|null, error: ?string}
+     */
+    public function switchOllamaModel(array $payload): array
+    {
+        return $this->request('POST', '/internal/system/ollama/switch', $payload, max(10, $this->defaultTimeoutSeconds), 1);
+    }
+
+    /**
+     * Delete an unused Ollama model from the local Ollama server.
+     *
+     * @param array<string, mixed> $payload
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>|null, error: ?string}
+     */
+    public function deleteOllamaModel(array $payload): array
+    {
+        return $this->request('POST', '/internal/system/ollama/delete', $payload, max(15, $this->defaultTimeoutSeconds), 1);
+    }
+
+    /**
+     * Schedule a delayed background restart/reload of a whitelisted systemd service.
+     *
+     * @param array<string, mixed> $payload
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>|null, error: ?string}
+     */
+    public function triggerServiceAction(array $payload): array
+    {
+        return $this->request('POST', '/internal/system/services/action', $payload, max(10, $this->defaultTimeoutSeconds), 1);
+    }
+
+    /**
      * Send an authenticated internal HTTP request to the Python AI Microservice with retry & timeout.
      *
      * @param array<string, mixed>|null $payload

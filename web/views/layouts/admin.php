@@ -124,6 +124,9 @@ $active = (string) ($activeAdminNav ?? 'dashboard');
                 <a class="opac-admin-nav-link <?= $active === 'users' ? 'active' : '' ?>" href="<?= $e($base . '/admin/users') ?>">
                     <i class="bi bi-people"></i><span>จัดการผู้ใช้งาน (RBAC)</span>
                 </a>
+                <a class="opac-admin-nav-link <?= $active === 'system' ? 'active' : '' ?>" href="<?= $e($base . '/admin/system') ?>">
+                    <i class="bi bi-hdd-rack"></i><span>System &amp; AI Models</span>
+                </a>
             </nav>
 
             <div class="pt-3 border-top">
@@ -154,6 +157,9 @@ $active = (string) ($activeAdminNav ?? 'dashboard');
                 </a>
                 <a class="opac-admin-nav-link <?= $active === 'users' ? 'active' : '' ?>" href="<?= $e($base . '/admin/users') ?>">
                     <i class="bi bi-people"></i><span>จัดการผู้ใช้งาน (RBAC)</span>
+                </a>
+                <a class="opac-admin-nav-link <?= $active === 'system' ? 'active' : '' ?>" href="<?= $e($base . '/admin/system') ?>">
+                    <i class="bi bi-hdd-rack"></i><span>System &amp; AI Models</span>
                 </a>
                 <hr>
                 <a class="opac-admin-nav-link" href="<?= $e($base . '/') ?>">

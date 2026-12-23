@@ -840,6 +840,409 @@
         });
     }
 
+    // =========================================================================
+    // 6. System & AI Models Control Page (/admin/system)
+    // =========================================================================
+    let pullPollTimer = null;
+    let serviceRestartPollTimer = null;
+
+    function fmtBytes(bytes) {
+        const b = Number(bytes);
+        if (!Number.isFinite(b) || b <= 0) return '-';
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        let val = b;
+        let idx = 0;
+        while (val >= 1024 && idx < units.length - 1) {
+            val /= 1024;
+            idx++;
+        }
+        return val.toFixed(idx >= 2 ? 2 : 0) + ' ' + units[idx];
+    }
+
+    function initSystemPage() {
+        const btnRefresh = document.getElementById('btnRefreshSystem');
+        const btnCheck = document.getElementById('btnCheckSystemUpdates');
+        const pullForm = document.getElementById('formPullOllamaModel');
+
+        if (btnRefresh) {
+            btnRefresh.addEventListener('click', function () {
+                loadSystemStatus(false);
+            });
+        }
+        if (btnCheck) {
+            btnCheck.addEventListener('click', function () {
+                loadSystemStatus(true);
+            });
+        }
+        if (pullForm) {
+            pullForm.addEventListener('submit', async function (ev) {
+                ev.preventDefault();
+                const input = document.getElementById('inputOllamaModelName');
+                const model = input ? input.value.trim() : '';
+                if (!model) return;
+                await triggerOllamaPull(model);
+            });
+        }
+
+        // Delegated clicks for Ollama models & Systemd services tables
+        const modelsTbody = document.getElementById('ollamaModelsTableBody');
+        if (modelsTbody) {
+            modelsTbody.addEventListener('click', async function (ev) {
+                const btn = ev.target.closest('button[data-ollama-action]');
+                if (!btn) return;
+                const action = btn.getAttribute('data-ollama-action');
+                const model = btn.getAttribute('data-model') || '';
+                if (!model) return;
+
+                if (action === 'pull') {
+                    await triggerOllamaPull(model);
+                } else if (action === 'switch') {
+                    await triggerOllamaSwitch(model);
+                } else if (action === 'delete') {
+                    await triggerOllamaDelete(model);
+                }
+            });
+        }
+
+        const svcTbody = document.getElementById('systemServicesTableBody');
+        if (svcTbody) {
+            svcTbody.addEventListener('click', async function (ev) {
+                const btn = ev.target.closest('button[data-svc-key]');
+                if (!btn) return;
+                const svcKey = btn.getAttribute('data-svc-key') || '';
+                const svcAction = btn.getAttribute('data-svc-action') || 'restart';
+                const svcLabel = btn.getAttribute('data-svc-label') || svcKey;
+                if (!svcKey) return;
+                await triggerServiceRestart(svcKey, svcAction, svcLabel);
+            });
+        }
+
+        loadSystemStatus(false);
+    }
+
+    async function loadSystemStatus(forceRefresh) {
+        try {
+            const url = forceRefresh ? '/api/v1/admin/system/status?refresh=true' : '/api/v1/admin/system/status';
+            const res = await api.get(url, null, { silent: true });
+            const data = res.data || {};
+            renderSystemStatus(data);
+        } catch (err) {
+            api.toast('ไม่สามารถโหลดสถานะระบบได้: ' + (err.message || 'Unknown error'), 'error');
+        }
+    }
+
+    function renderSystemStatus(data) {
+        const setEl = function (id, txt) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = txt;
+        };
+
+        const degradedAlert = document.getElementById('systemDegradedAlert');
+        const degradedText = document.getElementById('systemDegradedText');
+        if (degradedAlert) {
+            if (data.ai_service_online === false) {
+                degradedAlert.classList.remove('d-none');
+                if (degradedText) {
+                    degradedText.textContent = 'ไม่สามารถเชื่อมต่อ Python AI Service ได้ชั่วคราว (' + (data.ai_service_error || 'offline') + ')';
+                }
+            } else {
+                degradedAlert.classList.add('d-none');
+            }
+        }
+
+        const plat = data.platform || {};
+        const ollama = data.ollama || {};
+
+        setEl('sysOllamaVersion', ollama.installed_version ? ('v' + ollama.installed_version) : (ollama.reachable ? 'Online' : 'Offline'));
+        setEl('sysActiveModel', ollama.active_model || '-');
+        setEl('sysOllamaEndpoint', ollama.base_url || '-');
+        setEl('sysEmbeddingModel', plat.embedding_model || '-');
+        setEl('sysVectorBackend', String(plat.vector_backend || '-').toUpperCase());
+        setEl('sysPlatformOs', (plat.os || '-') + (plat.release ? (' ' + String(plat.release).slice(0, 24)) : ''));
+        setEl('sysSystemdMode', plat.systemd_available ? 'Systemd Control: พร้อมใช้งาน' : 'Systemd Control: โหมดดูสถานะ (ไม่ใช่ Linux systemd)');
+
+        const updateBadge = document.getElementById('sysOllamaUpdateBadge');
+        const latestInfo = document.getElementById('sysOllamaLatestInfo');
+        if (updateBadge) {
+            if (!ollama.reachable) {
+                updateBadge.className = 'badge text-bg-danger';
+                updateBadge.textContent = 'Offline';
+            } else if (ollama.engine_update_available) {
+                updateBadge.className = 'badge text-bg-warning';
+                updateBadge.textContent = 'มีอัปเดตใหม่';
+            } else if (ollama.latest_version) {
+                updateBadge.className = 'badge text-bg-success';
+                updateBadge.textContent = 'ล่าสุดแล้ว';
+            } else {
+                updateBadge.className = 'badge text-bg-secondary';
+                updateBadge.textContent = 'Online';
+            }
+        }
+        if (latestInfo) {
+            if (ollama.latest_version) {
+                latestInfo.innerHTML = 'รุ่นล่าสุดบน GitHub: <a href="' + api.escapeHtml(ollama.release_url || 'https://github.com/ollama/ollama/releases') + '" target="_blank" rel="noopener noreferrer">v' + api.escapeHtml(ollama.latest_version) + '</a>';
+            } else if (ollama.release_check_error) {
+                latestInfo.textContent = 'ไม่สามารถเช็กรุ่นล่าสุดจาก GitHub ได้';
+            } else {
+                latestInfo.textContent = 'รุ่นล่าสุดบน GitHub: -';
+            }
+        }
+
+        // Render active pull job if running
+        if (data.pull_job && (data.pull_job.status === 'running' || data.pull_job.status === 'queued')) {
+            renderPullProgress(data.pull_job);
+            startPullPolling(data.pull_job.job_id);
+        } else if (data.pull_job && data.pull_job.status === 'completed') {
+            renderPullProgress(data.pull_job);
+        }
+
+        // Render Ollama Models Table
+        const modelsTbody = document.getElementById('ollamaModelsTableBody');
+        if (modelsTbody) {
+            const models = Array.isArray(ollama.models) ? ollama.models : [];
+            if (!ollama.reachable) {
+                modelsTbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-wifi-off me-1"></i>ไม่สามารถเชื่อมต่อ Ollama ที่ ' + api.escapeHtml(ollama.base_url || '') + ' ได้</td></tr>';
+            } else if (models.length === 0) {
+                modelsTbody.innerHTML = '<tr><td colspan="6" class="text-center text-body-secondary py-4">ยังไม่มีโมเดลติดตั้งใน Ollama — กรอกชื่อโมเดลด้านบนเพื่อดาวน์โหลด</td></tr>';
+            } else {
+                modelsTbody.innerHTML = models.map(function (m) {
+                    const name = String(m.name || '');
+                    const isActive = Boolean(m.is_active);
+                    const activeBadge = isActive ? ' <span class="badge text-bg-primary ms-1">กำลังใช้งาน</span>' : '';
+                    const params = [m.parameter_size, m.quantization_level].filter(Boolean).join(' / ') || '-';
+                    const modDate = m.modified_at ? String(m.modified_at).replace('T', ' ').slice(0, 19) : '-';
+                    const switchBtn = isActive
+                        ? ''
+                        : '<button type="button" class="btn btn-outline-success btn-sm" data-ollama-action="switch" data-model="' + api.escapeHtml(name) + '" title="ตั้งเป็นโมเดลหลัก"><i class="bi bi-check2-circle me-1"></i>ใช้รุ่นนี้</button>';
+                    const deleteBtn = isActive
+                        ? ''
+                        : '<button type="button" class="btn btn-outline-danger btn-sm" data-ollama-action="delete" data-model="' + api.escapeHtml(name) + '" title="ลบโมเดล"><i class="bi bi-trash"></i></button>';
+
+                    return '<tr>' +
+                        '<td class="fw-semibold font-monospace">' + api.escapeHtml(name) + activeBadge + '</td>' +
+                        '<td>' + api.escapeHtml(params) + '</td>' +
+                        '<td class="text-end font-monospace">' + api.escapeHtml(fmtBytes(m.size_bytes)) + '</td>' +
+                        '<td class="font-monospace text-body-secondary">' + api.escapeHtml(m.digest || '-') + '</td>' +
+                        '<td class="text-body-secondary">' + api.escapeHtml(modDate) + '</td>' +
+                        '<td class="text-end"><div class="btn-group btn-group-sm">' +
+                            '<button type="button" class="btn btn-outline-primary btn-sm" data-ollama-action="pull" data-model="' + api.escapeHtml(name) + '" title="เช็ค/อัปเดตโมเดลนี้"><i class="bi bi-arrow-repeat me-1"></i>อัปเดต</button>' +
+                            switchBtn +
+                            deleteBtn +
+                        '</div></td>' +
+                    '</tr>';
+                }).join('');
+            }
+        }
+
+        // Render Systemd Services Table
+        const svcTbody = document.getElementById('systemServicesTableBody');
+        if (svcTbody) {
+            const services = Array.isArray(data.services) ? data.services : [];
+            if (services.length === 0) {
+                svcTbody.innerHTML = '<tr><td colspan="5" class="text-center text-body-secondary py-4">ไม่พบข้อมูลบริการ</td></tr>';
+            } else {
+                svcTbody.innerHTML = services.map(function (svc) {
+                    const st = String(svc.status || 'unknown');
+                    let badgeCls = 'text-bg-secondary';
+                    if (st === 'active') badgeCls = 'text-bg-success';
+                    else if (st === 'activating' || st === 'reloading') badgeCls = 'text-bg-warning';
+                    else if (st === 'inactive' || st === 'failed') badgeCls = 'text-bg-danger';
+
+                    const allowed = Array.isArray(svc.allowed_actions) ? svc.allowed_actions : [];
+                    let actionHtml = '<span class="small text-body-secondary">' + api.escapeHtml(svc.note || 'ดูสถานะเท่านั้น') + '</span>';
+                    if (svc.control_supported && allowed.length > 0) {
+                        actionHtml = allowed.map(function (act) {
+                            const isReload = act === 'reload';
+                            const btnCls = isReload ? 'btn-outline-primary' : 'btn-outline-warning';
+                            const icon = isReload ? 'bi-arrow-clockwise' : 'bi-bootstrap-reboot';
+                            const label = isReload ? 'Reload' : 'Restart';
+                            return '<button type="button" class="btn ' + btnCls + ' btn-sm ms-1" data-svc-key="' + api.escapeHtml(svc.key) + '" data-svc-action="' + api.escapeHtml(act) + '" data-svc-label="' + api.escapeHtml(svc.label) + '"><i class="bi ' + icon + ' me-1"></i>' + label + '</button>';
+                        }).join('');
+                    }
+
+                    return '<tr>' +
+                        '<td><div class="fw-semibold">' + api.escapeHtml(svc.label || svc.key) + '</div><div class="small text-body-secondary">' + api.escapeHtml(svc.description || '') + '</div></td>' +
+                        '<td class="font-monospace">' + api.escapeHtml(svc.unit || '-') + '</td>' +
+                        '<td><span class="badge ' + badgeCls + '">' + api.escapeHtml(st) + '</span></td>' +
+                        '<td class="text-body-secondary">' + api.escapeHtml(svc.started_at || svc.note || '-') + '</td>' +
+                        '<td class="text-end text-nowrap">' + actionHtml + '</td>' +
+                    '</tr>';
+                }).join('');
+            }
+        }
+
+        // Render Audit Logs Table
+        const auditTbody = document.getElementById('systemAuditTableBody');
+        if (auditTbody) {
+            const logs = Array.isArray(data.audit_logs) ? data.audit_logs : [];
+            if (logs.length === 0) {
+                auditTbody.innerHTML = '<tr><td colspan="6" class="text-center text-body-secondary py-3">ยังไม่มีประวัติคำสั่งระบบ</td></tr>';
+            } else {
+                auditTbody.innerHTML = logs.map(function (entry) {
+                    const st = String(entry.status || '');
+                    const cls = st === 'completed' ? 'text-bg-success' : (st === 'failed' || st === 'rejected' ? 'text-bg-danger' : 'text-bg-info');
+                    return '<tr>' +
+                        '<td class="font-monospace text-body-secondary">' + api.escapeHtml(String(entry.timestamp || '').replace('T', ' ').slice(0, 19)) + '</td>' +
+                        '<td>' + api.escapeHtml(entry.initiated_by || '-') + '</td>' +
+                        '<td class="font-monospace">' + api.escapeHtml(entry.action || '-') + '</td>' +
+                        '<td class="font-monospace">' + api.escapeHtml(entry.target || '-') + '</td>' +
+                        '<td><span class="badge ' + cls + '">' + api.escapeHtml(st) + '</span></td>' +
+                        '<td class="text-body-secondary">' + api.escapeHtml(entry.detail || '') + '</td>' +
+                    '</tr>';
+                }).join('');
+            }
+        }
+    }
+
+    function renderPullProgress(job) {
+        const box = document.getElementById('ollamaPullProgressBox');
+        if (!box) return;
+        box.classList.remove('d-none');
+
+        const pct = Math.max(0, Math.min(100, Number(job.percent || 0)));
+        const modelEl = document.getElementById('pullJobModel');
+        const pctEl = document.getElementById('pullJobPercentText');
+        const barEl = document.getElementById('pullJobProgressBar');
+        const msgEl = document.getElementById('pullJobMessage');
+        const bytesEl = document.getElementById('pullJobBytes');
+
+        if (modelEl) modelEl.textContent = job.model || '-';
+        if (pctEl) pctEl.textContent = pct + '%';
+        if (barEl) {
+            barEl.style.width = pct + '%';
+            barEl.className = 'progress-bar ' + (
+                job.status === 'completed' ? 'bg-success' :
+                job.status === 'failed' ? 'bg-danger' :
+                'progress-bar-striped progress-bar-animated'
+            );
+        }
+        if (msgEl) msgEl.textContent = job.message || job.status || '';
+        if (bytesEl) {
+            bytesEl.textContent = job.total_bytes > 0
+                ? (fmtBytes(job.completed_bytes) + ' / ' + fmtBytes(job.total_bytes))
+                : '';
+        }
+    }
+
+    async function triggerOllamaPull(model) {
+        try {
+            const res = await api.post('/api/v1/admin/system/ollama/pull', { model: model });
+            const job = res.data || {};
+            api.toast('เริ่มตรวจสอบ/ดาวน์โหลดโมเดล ' + model + ' เบื้องหลังแล้ว', 'info');
+            renderPullProgress(job);
+            startPullPolling(job.job_id);
+        } catch (_) {
+            // OpacApi handles error toast
+        }
+    }
+
+    function startPullPolling(jobId) {
+        if (pullPollTimer) {
+            window.clearInterval(pullPollTimer);
+        }
+        pullPollTimer = window.setInterval(async function () {
+            try {
+                const url = '/api/v1/admin/system/ollama/pull-status' + (jobId ? ('?job_id=' + encodeURIComponent(jobId)) : '');
+                const res = await api.get(url, null, { silent: true });
+                const job = res.data || {};
+                renderPullProgress(job);
+                if (job.status === 'completed' || job.status === 'failed' || job.status === 'idle') {
+                    window.clearInterval(pullPollTimer);
+                    pullPollTimer = null;
+                    if (job.status === 'completed') {
+                        api.toast('อัปเดตโมเดล ' + (job.model || '') + ' เสร็จสมบูรณ์', 'success');
+                    } else if (job.status === 'failed') {
+                        api.toast('อัปเดตโมเดลล้มเหลว: ' + (job.error || ''), 'error');
+                    }
+                    loadSystemStatus(false);
+                }
+            } catch (_) {
+                // Keep polling briefly on transient network hiccup
+            }
+        }, 1500);
+    }
+
+    async function triggerOllamaSwitch(model) {
+        let confirmed = true;
+        if (window.Swal) {
+            const res = await window.Swal.fire({
+                title: 'สลับโมเดล AI หลัก?',
+                text: 'ต้องการเปลี่ยนโมเดล RAG Chat เป็น "' + model + '" และบันทึกลง .env ทันทีหรือไม่?',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'ยืนยันสลับโมเดล',
+                cancelButtonText: 'ยกเลิก',
+            });
+            confirmed = res.isConfirmed;
+        }
+        if (!confirmed) return;
+
+        try {
+            await api.post('/api/v1/admin/system/ollama/switch', { model: model, persist_env: true });
+            api.toast('สลับโมเดลหลักเป็น ' + model + ' เรียบร้อยแล้ว', 'success');
+            loadSystemStatus(false);
+        } catch (_) {}
+    }
+
+    async function triggerOllamaDelete(model) {
+        let confirmed = true;
+        if (window.Swal) {
+            const res = await window.Swal.fire({
+                title: 'ลบโมเดลออกจากเครื่อง?',
+                text: 'ยืนยันการลบโมเดล "' + model + '" เพื่อคืนพื้นที่ดิสก์ (สามารถดาวน์โหลดใหม่ได้ภายหลัง)',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc2626',
+                confirmButtonText: 'ลบโมเดล',
+                cancelButtonText: 'ยกเลิก',
+            });
+            confirmed = res.isConfirmed;
+        }
+        if (!confirmed) return;
+
+        try {
+            await api.post('/api/v1/admin/system/ollama/delete', { model: model });
+            api.toast('ลบโมเดล ' + model + ' เรียบร้อยแล้ว', 'success');
+            loadSystemStatus(false);
+        } catch (_) {}
+    }
+
+    async function triggerServiceRestart(serviceKey, action, label) {
+        let confirmed = true;
+        if (window.Swal) {
+            const res = await window.Swal.fire({
+                title: 'ยืนยันคำสั่ง ' + action.toUpperCase() + ' บริการ?',
+                text: 'ต้องการสั่ง ' + action + ' บริการ "' + label + '" แบบทำงานเบื้องหลังหรือไม่? ระบบอาจหยุดชั่วขณะ 2-5 วินาที',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d97706',
+                confirmButtonText: 'ยืนยัน ' + action.toUpperCase(),
+                cancelButtonText: 'ยกเลิก',
+            });
+            confirmed = res.isConfirmed;
+        }
+        if (!confirmed) return;
+
+        try {
+            const res = await api.post('/api/v1/admin/system/services/action', {
+                service: serviceKey,
+                action: action,
+            });
+            api.toast((res.data && res.data.message) || ('รับคำสั่ง ' + action + ' ' + label + ' แล้ว'), 'info');
+
+            // Poll status after delay until service comes back online
+            if (serviceRestartPollTimer) {
+                window.clearTimeout(serviceRestartPollTimer);
+            }
+            serviceRestartPollTimer = window.setTimeout(function () {
+                loadSystemStatus(false);
+                serviceRestartPollTimer = window.setTimeout(function () {
+                    loadSystemStatus(false);
+                }, 4000);
+            }, 3000);
+        } catch (_) {}
+    }
+
     function init() {
         const root = document.getElementById('adminPageRoot');
         if (!root) return;
@@ -849,6 +1252,7 @@
         else if (page === 'ai-training') initAiTrainingPage();
         else if (page === 'zero-results') initZeroResultsPage();
         else if (page === 'users') initUsersPage();
+        else if (page === 'system') initSystemPage();
     }
 
     if (document.readyState === 'loading') {

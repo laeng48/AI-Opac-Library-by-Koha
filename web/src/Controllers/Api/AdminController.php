@@ -703,6 +703,228 @@ final class AdminController
     }
 
     /**
+     * GET /api/v1/admin/system/status
+     * Returns Ollama engine version, installed models, pull job status, and whitelisted backend service statuses.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function systemStatus(array $request): Response
+    {
+        if (!$this->isAdmin($request)) {
+            return Response::forbidden('Admin role is required to view system status.');
+        }
+
+        /** @var array<string, mixed> $query */
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $refresh = isset($query['refresh']) && in_array(strtolower((string) $query['refresh']), ['1', 'true', 'yes'], true);
+
+        $aiRes = $this->aiClientService->getSystemStatus($refresh);
+        if ($aiRes['ok'] && is_array($aiRes['data'])) {
+            $data = $aiRes['data'];
+            $data['ai_service_online'] = true;
+            return Response::success($data);
+        }
+
+        // Graceful degraded payload when Python AI Service is currently restarting or offline
+        return Response::success([
+            'ai_service_online' => false,
+            'ai_service_error' => $aiRes['error'] ?? 'Python AI service is currently unreachable.',
+            'platform' => [
+                'os' => PHP_OS_FAMILY,
+                'release' => php_uname('r'),
+                'systemd_available' => PHP_OS_FAMILY === 'Linux',
+                'embedding_model' => Env::getString('EMBEDDING_MODEL', 'BAAI/bge-m3'),
+                'vector_backend' => Env::getString('VECTOR_BACKEND', 'qdrant'),
+            ],
+            'ollama' => [
+                'reachable' => false,
+                'base_url' => Env::getString('LLM_BASE_URL', 'http://127.0.0.1:11434/v1'),
+                'active_model' => Env::getString('LLM_MODEL', 'qwen2.5:14b-instruct'),
+                'installed_version' => null,
+                'latest_version' => null,
+                'engine_update_available' => false,
+                'models' => [],
+                'error' => 'Python AI service unavailable',
+            ],
+            'pull_job' => null,
+            'services' => [
+                [
+                    'key' => 'opac-ai',
+                    'label' => 'Python AI Microservice (FastAPI)',
+                    'unit' => 'opac-ai.service',
+                    'description' => 'บริการ Hybrid Search, MARC ETL, LightGBM Re-ranker และ Strict RAG',
+                    'status' => 'inactive',
+                    'started_at' => null,
+                    'default_action' => 'restart',
+                    'allowed_actions' => ['restart'],
+                    'control_supported' => false,
+                    'note' => 'ไม่สามารถเชื่อมต่อ Python AI Service ได้ในขณะนี้',
+                ],
+            ],
+            'audit_logs' => [],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/admin/system/ollama/pull
+     *
+     * @param array<string, mixed> $request
+     */
+    public function pullOllamaModel(array $request): Response
+    {
+        if (!$this->isAdmin($request)) {
+            return Response::forbidden('Admin role is required to pull Ollama models.');
+        }
+
+        /** @var array<string, mixed> $body */
+        $body = is_array($request['body'] ?? null) ? $request['body'] : [];
+        $model = trim((string) ($body['model'] ?? ''));
+        if ($model === '' || preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,127}$/', $model) !== 1) {
+            return Response::validationError('ชื่อโมเดล Ollama ไม่ถูกต้อง (ตัวอย่าง: qwen2.5:14b-instruct)');
+        }
+
+        $username = (string) ($request['user']['username'] ?? 'admin');
+        $res = $this->aiClientService->pullOllamaModel([
+            'model' => $model,
+            'initiated_by' => $username,
+        ]);
+
+        if (!$res['ok']) {
+            $status = $res['status_code'] === 409 ? 409 : ($res['status_code'] === 422 ? 422 : 502);
+            return Response::error('OLLAMA_PULL_ERROR', $res['error'] ?? 'ไม่สามารถเริ่มดาวน์โหลดโมเดลได้', $status);
+        }
+
+        return Response::success($res['data'], [], 202);
+    }
+
+    /**
+     * GET /api/v1/admin/system/ollama/pull-status
+     *
+     * @param array<string, mixed> $request
+     */
+    public function ollamaPullStatus(array $request): Response
+    {
+        if (!$this->isAdmin($request)) {
+            return Response::forbidden('Admin role is required.');
+        }
+
+        /** @var array<string, mixed> $query */
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $jobId = is_string($query['job_id'] ?? null) ? trim($query['job_id']) : null;
+
+        $res = $this->aiClientService->getOllamaPullStatus($jobId);
+        if (!$res['ok']) {
+            return Response::error('OLLAMA_STATUS_ERROR', $res['error'] ?? 'ไม่สามารถตรวจสอบสถานะการดาวน์โหลดได้', 502);
+        }
+
+        return Response::success($res['data']);
+    }
+
+    /**
+     * POST /api/v1/admin/system/ollama/switch
+     *
+     * @param array<string, mixed> $request
+     */
+    public function switchOllamaModel(array $request): Response
+    {
+        if (!$this->isAdmin($request)) {
+            return Response::forbidden('Admin role is required to switch the active LLM model.');
+        }
+
+        /** @var array<string, mixed> $body */
+        $body = is_array($request['body'] ?? null) ? $request['body'] : [];
+        $model = trim((string) ($body['model'] ?? ''));
+        if ($model === '' || preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,127}$/', $model) !== 1) {
+            return Response::validationError('ชื่อโมเดล Ollama ไม่ถูกต้อง');
+        }
+
+        $username = (string) ($request['user']['username'] ?? 'admin');
+        $res = $this->aiClientService->switchOllamaModel([
+            'model' => $model,
+            'persist_env' => !isset($body['persist_env']) || (bool) $body['persist_env'],
+            'initiated_by' => $username,
+        ]);
+
+        if (!$res['ok']) {
+            return Response::error('OLLAMA_SWITCH_ERROR', $res['error'] ?? 'ไม่สามารถสลับโมเดลได้', 502);
+        }
+
+        return Response::success($res['data']);
+    }
+
+    /**
+     * POST /api/v1/admin/system/ollama/delete
+     *
+     * @param array<string, mixed> $request
+     */
+    public function deleteOllamaModel(array $request): Response
+    {
+        if (!$this->isAdmin($request)) {
+            return Response::forbidden('Admin role is required to delete Ollama models.');
+        }
+
+        /** @var array<string, mixed> $body */
+        $body = is_array($request['body'] ?? null) ? $request['body'] : [];
+        $model = trim((string) ($body['model'] ?? ''));
+        if ($model === '' || preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,127}$/', $model) !== 1) {
+            return Response::validationError('ชื่อโมเดล Ollama ไม่ถูกต้อง');
+        }
+
+        $username = (string) ($request['user']['username'] ?? 'admin');
+        $res = $this->aiClientService->deleteOllamaModel([
+            'model' => $model,
+            'initiated_by' => $username,
+        ]);
+
+        if (!$res['ok']) {
+            $status = $res['status_code'] === 409 ? 409 : 502;
+            return Response::error('OLLAMA_DELETE_ERROR', $res['error'] ?? 'ไม่สามารถลบโมเดลได้', $status);
+        }
+
+        return Response::success($res['data']);
+    }
+
+    /**
+     * POST /api/v1/admin/system/services/action
+     * Triggers a delayed background restart/reload of a strictly whitelisted systemd service.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function triggerServiceAction(array $request): Response
+    {
+        if (!$this->isAdmin($request)) {
+            return Response::forbidden('Admin role is required to restart system services.');
+        }
+
+        /** @var array<string, mixed> $body */
+        $body = is_array($request['body'] ?? null) ? $request['body'] : [];
+        $service = strtolower(trim((string) ($body['service'] ?? '')));
+        $action = strtolower(trim((string) ($body['action'] ?? 'restart')));
+
+        $allowedServices = ['opac-ai', 'ollama', 'qdrant', 'php-fpm', 'nginx', 'apache2', 'mysql'];
+        if (!in_array($service, $allowedServices, true)) {
+            return Response::validationError('บริการที่เลือกไม่อยู่ในรายการที่อนุญาต (Whitelist)');
+        }
+        if (!in_array($action, ['restart', 'reload'], true)) {
+            return Response::validationError('คำสั่งต้องเป็น restart หรือ reload เท่านั้น');
+        }
+
+        $username = (string) ($request['user']['username'] ?? 'admin');
+        $res = $this->aiClientService->triggerServiceAction([
+            'service' => $service,
+            'action' => $action,
+            'initiated_by' => $username,
+        ]);
+
+        if (!$res['ok']) {
+            $status = $res['status_code'] === 409 ? 409 : ($res['status_code'] === 422 ? 422 : 502);
+            return Response::error('SERVICE_ACTION_ERROR', $res['error'] ?? 'ไม่สามารถสั่งดำเนินการกับบริการได้', $status);
+        }
+
+        return Response::success($res['data'], [], 202);
+    }
+
+    /**
      * @param array<string, mixed> $request
      */
     private function isAdmin(array $request): bool
