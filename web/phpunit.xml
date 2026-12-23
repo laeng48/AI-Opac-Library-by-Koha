@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         executionOrder="depends,defects"
+         failOnRisky="true"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="Phase1">
+            <directory>tests</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="APP_DEBUG" value="true"/>
+        <env name="APP_TIMEZONE" value="Asia/Bangkok"/>
+        <env name="CSRF_SECRET" value="test-csrf-secret-key-for-phpunit-32bytes-minimum"/>
+        <env name="SESSION_COOKIE_NAME" value="opac_session"/>
+        <env name="SESSION_TTL_DAYS" value="30"/>
+        <env name="SESSION_COOKIE_SECURE" value="false"/>
+        <env name="SESSION_COOKIE_SAMESITE" value="Lax"/>
+        <env name="SESSION_ROTATE_INTERVAL_MINUTES" value="60"/>
+        <env name="INTERNAL_API_KEY" value="test-internal-api-key"/>
+        <env name="AI_SERVICE_URL" value="http://127.0.0.1:8001"/>
+        <env name="MARC_MAX_UPLOAD_MB" value="100"/>
+    </php>
+</phpunit>

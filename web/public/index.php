@@ -1,0 +1,294 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Config\Database;
+use App\Config\Env;
+use App\Controllers\Api\AdminController;
+use App\Controllers\Api\AuthController;
+use App\Controllers\Api\BookController;
+use App\Controllers\Api\FeedbackController;
+use App\Controllers\Api\HoldController;
+use App\Controllers\Api\MemberController;
+use App\Controllers\Api\SearchController;
+use App\Controllers\Web\PageController;
+use App\Core\Csrf;
+use App\Core\Response;
+use App\Core\Router;
+use App\Middleware\AuthMiddleware;
+use App\Middleware\RateLimitMiddleware;
+use App\Repositories\AnalyticsRepository;
+use App\Repositories\BiblioRepository;
+use App\Repositories\UserRepository;
+use App\Services\AiClientService;
+use App\Services\IlsAvailabilityService;
+use App\Services\KohaHoldService;
+use App\Services\LdapAuthService;
+use App\Services\SessionService;
+
+$autoloadPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
+if (!is_file($autoloadPath)) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'success' => false,
+        'data' => null,
+        'meta' => ['timestamp' => gmdate('c')],
+        'error' => ['code' => 'BOOTSTRAP_ERROR', 'message' => 'Composer dependencies are not installed.'],
+    ]);
+    exit(1);
+}
+
+require_once $autoloadPath;
+
+Env::load();
+date_default_timezone_set(Env::getString('APP_TIMEZONE', 'Asia/Bangkok'));
+
+set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
+    if (!(error_reporting() & $severity)) {
+        return false;
+    }
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+
+set_exception_handler(static function (Throwable $e): void {
+    error_log(sprintf('[OPAC-BOOT] Uncaught %s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine()));
+    $debug = Env::getBool('APP_DEBUG', false);
+    Response::serverError(
+        $debug ? $e->getMessage() : 'Internal server error.',
+        $debug ? ['exception' => $e::class, 'file' => basename($e->getFile()), 'line' => $e->getLine()] : null
+    )->send();
+});
+
+$pdo = Database::getConnection();
+$csrf = new Csrf();
+$sessionService = new SessionService($pdo);
+$ldapAuthService = new LdapAuthService();
+$aiClientService = new AiClientService();
+$ilsAvailabilityService = new IlsAvailabilityService($pdo);
+$userRepository = new UserRepository($pdo);
+$biblioRepository = new BiblioRepository($pdo);
+$analyticsRepository = new AnalyticsRepository($pdo);
+
+$authMiddleware = new AuthMiddleware($sessionService);
+$loginRateLimit = new RateLimitMiddleware(15, 60, 'auth_login');
+$chatRateLimit = new RateLimitMiddleware(30, 60, 'ai_chat');
+$feedbackRateLimit = new RateLimitMiddleware(120, 60, 'feedback_events');
+$uploadRateLimit = new RateLimitMiddleware(20, 300, 'admin_marc_upload');
+$retrainRateLimit = new RateLimitMiddleware(5, 300, 'admin_ai_retrain');
+
+$kohaHoldService = new KohaHoldService();
+$authController = new AuthController($ldapAuthService, $userRepository, $sessionService, $csrf, $kohaHoldService);
+$adminController = new AdminController(
+    $biblioRepository,
+    $userRepository,
+    $aiClientService,
+    $ldapAuthService,
+    $pdo,
+    null,
+    null,
+    $analyticsRepository,
+    $kohaHoldService
+);
+$searchController = new SearchController($biblioRepository, $aiClientService);
+$bookController = new BookController($biblioRepository, $ilsAvailabilityService);
+$feedbackController = new FeedbackController($biblioRepository, $aiClientService);
+$memberController = new MemberController($userRepository, $biblioRepository, $aiClientService);
+$holdController = new HoldController($kohaHoldService, $biblioRepository, $aiClientService, $userRepository);
+
+$router = new Router();
+
+// Web Portal routes (Public, Guest, Member & Admin UI)
+if (class_exists(PageController::class)) {
+    $pageController = new PageController($csrf, $biblioRepository);
+    $router->get('/', [$pageController, 'home'], [$authMiddleware->optional()]);
+    $router->get('/books/{id}', [$pageController, 'bookDetail'], [$authMiddleware->optional()]);
+    $router->get('/login', [$pageController, 'login'], [$authMiddleware->optional()]);
+
+    if (method_exists($pageController, 'memberDashboard')) {
+        $router->get('/member/dashboard', [$pageController, 'memberDashboard'], [$authMiddleware->optional()]);
+        $router->get('/member/history', [$pageController, 'memberHistory'], [$authMiddleware->optional()]);
+        $router->get('/member/interests', [$pageController, 'memberInterests'], [$authMiddleware->optional()]);
+        $router->get('/member/bookmarks', [$pageController, 'memberBookmarks'], [$authMiddleware->optional()]);
+        $router->get('/member/holds', [$pageController, 'memberHolds'], [$authMiddleware->optional()]);
+    }
+
+    if (method_exists($pageController, 'adminDashboard')) {
+        $router->get('/admin', [$pageController, 'adminDashboard'], [$authMiddleware->optional()]);
+        $router->get('/admin/dashboard', [$pageController, 'adminDashboard'], [$authMiddleware->optional()]);
+        $router->get('/admin/marc-import', [$pageController, 'adminMarcImport'], [$authMiddleware->optional()]);
+        $router->get('/admin/ai-training', [$pageController, 'adminAiTraining'], [$authMiddleware->optional()]);
+        $router->get('/admin/zero-results', [$pageController, 'adminZeroResults'], [$authMiddleware->optional()]);
+        $router->get('/admin/users', [$pageController, 'adminUsers'], [$authMiddleware->optional()]);
+    }
+}
+
+// System & CSRF endpoints
+$router->get('/api/v1/health', [$adminController, 'health']);
+$router->get('/api/v1/csrf', [$authController, 'csrf']);
+
+// Auth, Persistent Session & PDPA Consent endpoints
+$router->post('/api/v1/auth/login', [$authController, 'login'], [
+    $loginRateLimit->handle(),
+    $csrf->middleware(),
+]);
+$router->post('/api/v1/auth/logout', [$authController, 'logout'], [
+    $csrf->middleware(),
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/auth/me', [$authController, 'me'], [
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/auth/consent', [$authController, 'consent'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+
+// Search, Strict RAG Chat & Book endpoints (Phase 2)
+$router->get('/api/v1/search', [$searchController, 'search'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/search/suggest', [$searchController, 'suggest'], [
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/ai/chat', [$searchController, 'chat'], [
+    $chatRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/books/{id}', [$bookController, 'show'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/books/{id}/availability', [$bookController, 'availability'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/ils/libraries', [$holdController, 'listLibraries'], [
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/books/{id}/hold', [$holdController, 'placeHold'], [
+    $feedbackRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/holds', [$holdController, 'listMemberHolds'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/holds/{hold_id}', [$holdController, 'cancelMemberHold'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/koha-link', [$holdController, 'getKohaLinkStatus'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/member/koha-link', [$holdController, 'linkKohaAccount'], [
+    $loginRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/koha-link', [$holdController, 'unlinkKohaAccount'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+
+// Feedback & Tracking endpoints (Phase 3)
+$router->post('/api/v1/events/interaction', [$feedbackController, 'recordInteraction'], [
+    $feedbackRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/ratings', [$feedbackController, 'recordRating'], [
+    $feedbackRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->optional(),
+]);
+
+// Member Portal APIs (Phase 3)
+$router->get('/api/v1/member/recommendations', [$memberController, 'recommendations'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/history', [$memberController, 'listHistory'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/history/{id}', [$memberController, 'deleteHistoryItem'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/history', [$memberController, 'clearHistory'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/interests', [$memberController, 'listInterests'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/member/interests', [$memberController, 'addInterest'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/interests/{id}', [$memberController, 'deleteInterest'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/interests', [$memberController, 'deleteInterest'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/bookmarks', [$memberController, 'listBookmarks'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/member/bookmarks', [$memberController, 'addBookmark'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/bookmarks/{biblio_id}', [$memberController, 'deleteBookmark'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/bookmarks', [$memberController, 'deleteBookmark'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/notifications', [$memberController, 'listNotifications'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->patch('/api/v1/member/notifications', [$memberController, 'markNotificationsRead'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+
+// Admin APIs (Phase 1 & Phase 4 — strictly requireAdmin + CSRF on POST/PATCH)
+$router->post('/api/v1/admin/marc/upload', [$adminController, 'uploadMarc'], [
+    $uploadRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/marc/jobs', [$adminController, 'listMarcJobs'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/analytics/overview', [$adminController, 'analyticsOverview'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/analytics/ai-performance', [$adminController, 'analyticsAiPerformance'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/analytics/zero-results', [$adminController, 'analyticsZeroResults'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/analytics/faculty-trends', [$adminController, 'analyticsFacultyTrends'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/ai/retrain', [$adminController, 'triggerAiRetrain'], [
+    $retrainRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/users', [$adminController, 'listUsers'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->patch('/api/v1/admin/users', [$adminController, 'updateUser'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+
+$request = Router::captureRequestFromGlobals();
+$response = $router->dispatch($request);
+$response->send();

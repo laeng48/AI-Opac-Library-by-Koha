@@ -1,0 +1,13 @@
+# Root Apache Security & Redirect for Local XAMPP (/opac/ -> /opac/web/public/)
+Options -Indexes -MultiViews
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct web access to dotfiles (.env, .git, etc.)
+    RewriteRule "(^|/)\." - [F,L]
+
+    # Block direct web access to internal project directories and sensitive files
+    RewriteRule ^(ai-service|database|nginx|scripts|systemd)(/|$) - [F,L]
+    RewriteRule ^(docker-compose\.yml|ai_library_opac_production_spec\.json|README\.md|\.env\.example)$ - [F,L]
+</IfModule>

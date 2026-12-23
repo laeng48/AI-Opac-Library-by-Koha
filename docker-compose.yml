@@ -1,0 +1,161 @@
+# ==============================================================================
+# Next-Gen AI OPAC — Production Docker Compose Stack
+# Services: nginx, php-fpm, mysql (8.0), python-ai (internal only), qdrant
+# ==============================================================================
+# Prerequisites:
+#   1. Copy .env.example to .env and fill in strong secrets.
+#   2. Set MYSQL_ROOT_PASSWORD in .env (zero hardcoded secrets).
+#   3. Run: docker compose up -d --build
+# ==============================================================================
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: opac-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web/public:/var/www/html/public:ro
+    depends_on:
+      php-fpm:
+        condition: service_healthy
+    networks:
+      - opac_frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/api/v1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  php-fpm:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: opac-php-fpm
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Override hostnames & shared paths for container-to-container networking
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      AI_SERVICE_URL: http://python-ai:8001
+      MARC_UPLOAD_DIR: /shared/uploads/marc
+    volumes:
+      - marc_uploads:/shared/uploads/marc
+      - php_storage:/var/www/html/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - opac_frontend
+      - opac_internal
+    healthcheck:
+      test: ["CMD-SHELL", "SCRIPT_NAME=/fpm-ping SCRIPT_FILENAME=/fpm-ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  mysql:
+    image: mysql:8.0
+    container_name: opac-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=caching_sha2_password
+      - --innodb-ft-min-token-size=2
+      - --ft-min-word-len=2
+      - --max-connections=200
+    environment:
+      TZ: ${APP_TIMEZONE:-Asia/Bangkok}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set in .env}
+      MYSQL_DATABASE: ${DB_NAME:?DB_NAME must be set in .env}
+      MYSQL_USER: ${DB_USER:?DB_USER must be set in .env}
+      MYSQL_PASSWORD: ${DB_PASS:?DB_PASS must be set in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/migrations/001_init_schema.sql:/docker-entrypoint-initdb.d/001_init_schema.sql:ro
+    networks:
+      - opac_internal
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  python-ai:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: opac-python-ai
+    restart: unless-stopped
+    # Strictly bound to internal Docker network ONLY — never publish ports to host!
+    env_file:
+      - .env
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      QDRANT_URL: http://qdrant:6333
+      MARC_UPLOAD_DIR: /shared/uploads/marc
+      FAISS_INDEX_DIR: /app/data/faiss
+      RERANKER_MODEL_DIR: /app/data/models
+    volumes:
+      - marc_uploads:/shared/uploads/marc:ro
+      - ai_models:/app/data/models
+      - ai_faiss:/app/data/faiss
+      - huggingface_cache:/home/appuser/.cache
+    depends_on:
+      mysql:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    networks:
+      - opac_internal
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H \"X-Internal-API-Key: $${INTERNAL_API_KEY}\" http://127.0.0.1:8001/internal/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    container_name: opac-qdrant
+    restart: unless-stopped
+    # Strictly bound to internal Docker network ONLY — never publish ports to host!
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - opac_internal
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  opac_frontend:
+    driver: bridge
+  opac_internal:
+    driver: bridge
+    # For air-gapped environments (after BAAI/bge-m3 is pre-cached in huggingface_cache
+    # and LLM runs on internal network), you may enable: internal: true
+
+volumes:
+  mysql_data:
+  qdrant_data:
+  marc_uploads:
+  php_storage:
+  ai_models:
+  ai_faiss:
+  huggingface_cache:

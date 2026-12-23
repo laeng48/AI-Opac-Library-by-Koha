@@ -1,0 +1,642 @@
+{
+  "project_metadata": {
+    "project_name": "AI-Powered Library Discovery & Recommendation System (Next-Gen AI OPAC - PHP PDO & MySQL Edition)",
+    "project_code": "ai-library-opac-php",
+    "version": "2.0.0",
+    "target_environment": "Production (Ubuntu 24.04 LTS: Nginx/Apache + PHP-FPM 8.2+ + MySQL 8.0 + Python 3.11 AI Service + Qdrant / Docker Compose, compatible with XAMPP for local dev)",
+    "primary_languages": [
+      "th",
+      "en"
+    ],
+    "timezone": "Asia/Bangkok",
+    "production_mode": true,
+    "description": "ระบบสืบค้นและแนะนำหนังสือห้องสมุดอัจฉริยะที่พัฒนาฝั่งเว็บและ REST API ทั้งหมดด้วย PHP 8.2+ (PDO) และฐานข้อมูล MySQL 8.0 เชื่อมต่อกับ Python AI Microservice (FastAPI + Qdrant) สำหรับนำเข้าและแปลงไฟล์ MARC 21 (.mrc), ค้นหาเชิงความหมาย (Hybrid Search + Strict RAG), ยืนยันตัวตนผ่าน LDAP มหาวิทยาลัย, และระบบเรียนรู้/เทรนตัวเองจากพฤติกรรมและคะแนน Rating ของผู้ใช้อย่างต่อเนื่อง พร้อมหน้า Guest, Member และ Admin Analytics Dashboard"
+  },
+  "agent_execution_directives": {
+    "strict_production_rules": [
+      "NO DEMO OR MOCK CODE: ห้ามสร้างข้อมูลจำลอง (mock data) แทนการทำงานจริงของ MySQL PDO, LDAP, MARC parser, Qdrant หรือโมเดล AI ในโค้ด production",
+      "STRICT PHP PDO SECURITY: ทุกคำสั่ง SQL ใน PHP ต้องใช้ PDO Prepared Statements (bindParam / execute with params) 100%, ปิด emulation (`ATTR_EMULATE_PREPARES => false`), และป้องกัน XSS/CSRF ทุกฟอร์มและ API",
+      "NO HARDCODED SECRETS: ค่าคอนฟิกทั้งหมด (MySQL, LDAP, Internal AI API Key, LLM API, ILS API, Session Secret) ต้องอ่านจากไฟล์ .env และมี .env.example พร้อมคำอธิบายครบถ้วน",
+      "COMPLETE IMPLEMENTATION: ต้องเขียนโค้ดให้ครบทุกชั้นตั้งแต่ SQL Schema Migrations (MySQL 8), PHP PDO REST API, PHP/Bootstrap 5 Frontend UI, Python AI Microservice, Cron/Scheduler Scripts, ไปจนถึง Nginx/Apache Config และ Docker Compose",
+      "ANTI-HALLUCINATION GUARDRAIL: ระบบ AI Chat/RAG ต้องตอบอ้างอิงเฉพาะรายการหนังสือที่มีอยู่ในตาราง `biblios` ของ MySQL เท่านั้น พร้อมแนบ `biblio_id` และลิงก์รายการหนังสือเสมอ ห้ามแต่งชื่อหนังสือหรือเลขเรียกหนังสือเอง",
+      "ERROR HANDLING & RESILIENCE: มี Global JSON Exception Handler ใน PHP REST API, Retry/Timeout logic สำหรับการเรียก Python AI Service / LDAP / ILS API, และ Graceful degradation (หาก Python AI ชั่วคราวไม่พร้อม ให้ Fallback ไปใช้ MySQL FULLTEXT Search อัตโนมัติ)",
+      "AUTOMATED VERIFICATION: ต้องเขียน PHPUnit Tests (PHP REST API + PDO) และ Pytest (Python AI Service + MARC ETL) ครอบคลุมการทำงานหลักและรันทดสอบให้ผ่านทั้งหมดก่อนจบโปรเจกต์"
+    ],
+    "coding_standards": {
+      "php_web_and_api": "PHP 8.2+, strict_types=1, PSR-4 autoloading (Composer), Clean Architecture (Controllers / Services / Repositories / Middleware), PDO Prepared Statements เท่านั้น, ส่งออก JSON มาตรฐาน (`{success, data, meta, error}`)",
+      "frontend": "PHP Templates + Bootstrap 5.3 + Vanilla ES6 JavaScript (Fetch API) + DataTables (Server-side processing สำหรับตารางใหญ่) + Chart.js + SweetAlert2 + Noto Sans Thai / IBM Plex Sans Thai, Responsive 100%, Light/Dark Mode",
+      "python_ai_service": "Python 3.11+, FastAPI, Type Hints, Pydantic v2, Async/Await, คุยกับ PHP ผ่าน Internal REST API พร้อม Header `X-Internal-API-Key`",
+      "database": "MySQL 8.0+ (InnoDB, utf8mb4_unicode_ci, FULLTEXT indexes, JSON columns) + Qdrant Vector Database สำหรับเก็บและค้นหา Vector 1024 มิติ"
+    }
+  },
+  "system_architecture": {
+    "web_and_rest_api": {
+      "language": "PHP 8.2+",
+      "database_layer": "Native PHP PDO (mysql driver, persistent connection optional, strict error mode PDO::ERRMODE_EXCEPTION)",
+      "routing": "Lightweight Front Controller REST Router (`/public/index.php` + `.htaccess` / Nginx try_files) แยกกลุ่ม `/api/v1/*` และ Web Views",
+      "frontend_ui": "Modern Responsive UI ด้วย Bootstrap 5.3, Custom CSS Design Tokens, Fetch API (AJAX), Server-Sent Events (SSE) สำหรับ AI Chat Streaming, DataTables สำหรับหน้า Admin/History, Chart.js สำหรับ Dashboard",
+      "background_jobs": "PHP Queue Table (`job_queue`) + Linux Cron / Supervisor worker หรือเรียก Async Job endpoint ของ Python AI Service สำหรับงานหนัก (Import .mrc, AI Retrain)"
+    },
+    "database": {
+      "relational_primary": "MySQL 8.0+ (`utf8mb4_unicode_ci`, InnoDB) เก็บข้อมูลบรรณานุกรม, สมาชิก, Session, ประวัติสืบค้น, พฤติกรรมแฝง, Rating, Bookmark, แจ้งเตือน, และ Log การเทรน AI",
+      "vector_store": "Qdrant (รันเป็น Service แยกหรือ Docker container) เก็บ Book Embeddings (1024-dim Cosine) และ User Interest Vectors สำหรับค้นหาความคล้ายคลึงระดับมิลลิวินาที (รองรับ FAISS fallback หากไม่ต้องการรัน Qdrant แยก)"
+    },
+    "python_ai_microservice": {
+      "framework": "FastAPI (Uvicorn/Gunicorn) รันที่ internal port 8001 (ไม่เปิดออกอินเทอร์เน็ตโดยตรง รับคำสั่งจาก PHP REST API เท่านั้น)",
+      "thai_nlp": "PyThaiNLP (word tokenization สำหรับสร้างข้อความตัดคำลง MySQL FULLTEXT, spell normalization, stopword handling)",
+      "embedding_model": {
+        "default": "BAAI/bge-m3",
+        "dimension": 1024,
+        "runtime": "sentence-transformers (รองรับ GPU CUDA และ CPU ONNX fallback)"
+      },
+      "search_strategy": "Hybrid Search = PHP ดึง Keyword Candidates จาก MySQL FULLTEXT (`MATCH ... AGAINST`) + เรียก Python AI ดึง Semantic Candidates จาก Qdrant -> ผสานคะแนนด้วย Reciprocal Rank Fusion (RRF) -> จัดลำดับใหม่เฉพาะบุคคลด้วย LightGBM Re-ranker + User Interest Vector",
+      "conversational_rag": {
+        "provider": "OpenAI-compatible API interface (รองรับ Local Ollama/vLLM เช่น qwen2.5:14b-instruct หรือ Cloud LLM ผ่าน .env)",
+        "grounding_mode": "strict_database_only",
+        "max_context_books": 10,
+        "streaming": "PHP proxy SSE stream จาก Python AI Service ไปยัง Browser โดยตรง"
+      },
+      "continuous_learning_loop": {
+        "online_update": "เมื่อ PHP บันทึกการค้นหา คลิก อ่านนาน บันทึก หรือ Rating ลง MySQL จะส่ง async webhook ไปยัง Python AI เพื่ออัปเดต User Interest Vector ใน Qdrant ด้วย Exponential Moving Average (EMA) แบบ Real-time",
+        "offline_retraining": "Cron / APScheduler ตั้งเวลาให้ Python AI ดึงข้อมูลจาก MySQL (`search_logs`, `interaction_events`, `ai_ratings`) มาเทรนโมเดล LightGBM Re-ranker เวอร์ชันใหม่ คำนวณ NDCG@5, MRR, CTR และบันทึกผลลงตาราง `ai_training_runs`"
+      }
+    },
+    "authentication": {
+      "protocol": "University LDAP / LDAPS ผ่าน PHP `ext-ldap`",
+      "session_strategy": "Persistent Session เก็บในตาราง `user_sessions` ของ MySQL + HttpOnly Secure SameSite Cookie (Sliding Expiration 30 วัน พร้อม Token Rotation) เพื่อไม่ให้ผู้ใช้ต้อง Login ซ้ำ",
+      "roles": [
+        "guest",
+        "member",
+        "admin"
+      ],
+      "ldap_attribute_mapping": {
+        "username": "uid / sAMAccountName",
+        "full_name": "cn / displayName",
+        "email": "mail",
+        "faculty": "ou / department",
+        "user_type": "eduPersonAffiliation (student, faculty, staff)"
+      }
+    },
+    "external_integrations": {
+      "ils_live_availability": {
+        "purpose": "ตรวจสอบสถานะหนังสือแบบ Real-time (ว่างบนชั้น / ถูกยืม / จองแล้ว) ผ่าน PHP cURL Adapter",
+        "adapters": [
+          "Koha REST API (default)",
+          "Z39.50",
+          "SIP2",
+          "Disabled/Manual fallback"
+        ],
+        "cache_strategy": "เก็บ Cache ในตาราง `ils_availability_cache` ของ MySQL (TTL 120 วินาที)"
+      }
+    },
+    "deployment": {
+      "primary_option": "Ubuntu 24.04 LTS Native (Nginx/Apache + PHP-FPM 8.2 + MySQL 8.0 + Systemd service สำหรับ Python AI + Qdrant)",
+      "container_option": "Docker Compose (nginx, php-fpm, mysql, python-ai, qdrant)",
+      "local_dev_option": "Windows 11 XAMPP (Apache + PHP 8.2 + MySQL) + Python venv สำหรับพัฒนาและทดสอบบนเครื่อง"
+    }
+  },
+  "database_schema_mysql": {
+    "engine": "InnoDB",
+    "charset": "utf8mb4",
+    "collation": "utf8mb4_unicode_ci",
+    "tables": [
+      {
+        "name": "users",
+        "description": "ข้อมูลสมาชิกจาก LDAP, สิทธิ์การใช้งาน และการยินยอม PDPA",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "ldap_uid": "VARCHAR(128) NOT NULL UNIQUE",
+          "username": "VARCHAR(128) NOT NULL UNIQUE",
+          "full_name": "VARCHAR(255) NOT NULL",
+          "email": "VARCHAR(255) NULL",
+          "faculty": "VARCHAR(255) NULL",
+          "department": "VARCHAR(255) NULL",
+          "user_type": "VARCHAR(50) NOT NULL DEFAULT 'student'",
+          "role": "ENUM('member', 'admin') NOT NULL DEFAULT 'member'",
+          "qdrant_user_point_id": "CHAR(36) NULL",
+          "onboarding_completed": "TINYINT(1) NOT NULL DEFAULT 0",
+          "pdpa_consent_at": "DATETIME NULL",
+          "is_active": "TINYINT(1) NOT NULL DEFAULT 1",
+          "last_login_at": "DATETIME NULL",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "updated_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+        },
+        "indexes": [
+          "INDEX idx_users_role (role)",
+          "INDEX idx_users_faculty (faculty)"
+        ]
+      },
+      {
+        "name": "user_sessions",
+        "description": "เก็บ Persistent Session เพื่อให้สมาชิกไม่ต้อง Login ซ้ำจนกว่าจะหมดอายุหรือ Logout",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "user_id": "BIGINT UNSIGNED NOT NULL",
+          "token_hash": "CHAR(64) NOT NULL UNIQUE",
+          "ip_address": "VARCHAR(45) NULL",
+          "user_agent": "VARCHAR(512) NULL",
+          "expires_at": "DATETIME NOT NULL",
+          "last_activity_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+        ],
+        "indexes": [
+          "INDEX idx_sessions_expires (expires_at)"
+        ]
+      },
+      {
+        "name": "user_interests",
+        "description": "คีย์เวิร์ดหรือหัวข้อที่ผู้ใช้ระบุความสนใจเอง เพื่อใช้แนะนำและแจ้งเตือนเมื่อมีหนังสือใหม่",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "user_id": "BIGINT UNSIGNED NOT NULL",
+          "keyword": "VARCHAR(255) NOT NULL",
+          "qdrant_interest_point_id": "CHAR(36) NULL",
+          "notify_new_arrivals": "TINYINT(1) NOT NULL DEFAULT 1",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+        ],
+        "indexes": [
+          "UNIQUE KEY uq_user_keyword (user_id, keyword)"
+        ]
+      },
+      {
+        "name": "biblios",
+        "description": "ข้อมูลบรรณานุกรมที่นำเข้าจากไฟล์ MARC 21 (.mrc) พร้อมคอลัมน์ตัดคำสำหรับ MySQL FULLTEXT",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "control_number": "VARCHAR(100) NOT NULL UNIQUE",
+          "isbn": "VARCHAR(64) NULL",
+          "title": "TEXT NOT NULL",
+          "subtitle": "TEXT NULL",
+          "author": "TEXT NULL",
+          "additional_authors": "JSON NULL",
+          "publisher": "TEXT NULL",
+          "pub_year": "SMALLINT UNSIGNED NULL",
+          "edition": "VARCHAR(100) NULL",
+          "call_number": "VARCHAR(128) NULL",
+          "subjects": "JSON NULL",
+          "abstract": "TEXT NULL",
+          "language": "VARCHAR(20) NULL",
+          "cover_url": "TEXT NULL",
+          "ils_biblio_id": "VARCHAR(100) NULL",
+          "raw_marc_json": "LONGTEXT NOT NULL",
+          "searchable_tokenized_text": "MEDIUMTEXT NOT NULL COMMENT 'ข้อความที่ผ่าน PyThaiNLP ตัดคำด้วยช่องว่างเพื่อให้ MySQL FULLTEXT ค้นหาภาษาไทยได้แม่นยำ'",
+          "qdrant_point_id": "CHAR(36) NULL",
+          "popularity_score": "DOUBLE NOT NULL DEFAULT 0.0",
+          "avg_rating": "DECIMAL(3,2) NOT NULL DEFAULT 0.00",
+          "rating_count": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "is_active": "TINYINT(1) NOT NULL DEFAULT 1",
+          "imported_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "updated_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+        },
+        "indexes": [
+          "FULLTEXT INDEX ft_biblios_search (title, author, searchable_tokenized_text)",
+          "INDEX idx_biblios_isbn (isbn)",
+          "INDEX idx_biblios_pub_year (pub_year)",
+          "INDEX idx_biblios_language (language)",
+          "INDEX idx_biblios_call_number (call_number)"
+        ]
+      },
+      {
+        "name": "marc_import_jobs",
+        "description": "ประวัติและสถานะการนำเข้าไฟล์ .mrc",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "filename": "VARCHAR(255) NOT NULL",
+          "stored_path": "VARCHAR(512) NOT NULL",
+          "uploaded_by": "BIGINT UNSIGNED NULL",
+          "status": "ENUM('pending', 'processing', 'completed', 'failed') NOT NULL DEFAULT 'pending'",
+          "total_records": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "inserted_count": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "updated_count": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "failed_count": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "error_details": "JSON NULL",
+          "started_at": "DATETIME NULL",
+          "finished_at": "DATETIME NULL",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL"
+        ]
+      },
+      {
+        "name": "search_logs",
+        "description": "ประวัติการสืบค้นของทั้ง Guest และ Member เพื่อใช้วิเคราะห์และเทรน AI",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "user_id": "BIGINT UNSIGNED NULL",
+          "session_hash": "CHAR(64) NOT NULL",
+          "query_text": "TEXT NOT NULL",
+          "normalized_query": "TEXT NULL",
+          "search_mode": "ENUM('hybrid', 'keyword_fallback', 'rag_chat') NOT NULL DEFAULT 'hybrid'",
+          "filters_json": "JSON NULL",
+          "result_count": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "top_biblio_ids": "JSON NULL",
+          "ai_response_text": "MEDIUMTEXT NULL",
+          "response_time_ms": "INT UNSIGNED NULL",
+          "is_anonymized": "TINYINT(1) NOT NULL DEFAULT 0",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL"
+        ],
+        "indexes": [
+          "INDEX idx_search_logs_user (user_id, created_at)",
+          "INDEX idx_search_logs_zero (result_count, created_at)",
+          "INDEX idx_search_logs_created (created_at)"
+        ]
+      },
+      {
+        "name": "interaction_events",
+        "description": "พฤติกรรมแฝงของผู้ใช้ (Implicit Feedback) เพื่อนำไปเทรน AI ทุกกิจกรรม",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "user_id": "BIGINT UNSIGNED NULL",
+          "session_hash": "CHAR(64) NOT NULL",
+          "search_log_id": "BIGINT UNSIGNED NULL",
+          "biblio_id": "BIGINT UNSIGNED NOT NULL",
+          "event_type": "ENUM('click', 'dwell', 'bookmark', 'unbookmark', 'check_availability', 'borrow_click', 'rec_click') NOT NULL",
+          "dwell_seconds": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "rank_position": "SMALLINT UNSIGNED NULL",
+          "metadata_json": "JSON NULL",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL",
+          "FOREIGN KEY (search_log_id) REFERENCES search_logs(id) ON DELETE SET NULL",
+          "FOREIGN KEY (biblio_id) REFERENCES biblios(id) ON DELETE CASCADE"
+        ],
+        "indexes": [
+          "INDEX idx_interactions_user_biblio (user_id, biblio_id)",
+          "INDEX idx_interactions_type_date (event_type, created_at)"
+        ]
+      },
+      {
+        "name": "ai_ratings",
+        "description": "คะแนนความพึงพอใจและความแม่นยำที่ผู้ใช้ประเมินให้ AI (Explicit Feedback)",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "user_id": "BIGINT UNSIGNED NULL",
+          "session_hash": "CHAR(64) NULL",
+          "search_log_id": "BIGINT UNSIGNED NULL",
+          "biblio_id": "BIGINT UNSIGNED NULL",
+          "feedback_target": "ENUM('search_result', 'recommendation', 'rag_answer') NOT NULL",
+          "rating": "TINYINT UNSIGNED NOT NULL CHECK (rating BETWEEN 1 AND 5)",
+          "comment": "TEXT NULL",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL",
+          "FOREIGN KEY (search_log_id) REFERENCES search_logs(id) ON DELETE SET NULL",
+          "FOREIGN KEY (biblio_id) REFERENCES biblios(id) ON DELETE SET NULL"
+        ],
+        "indexes": [
+          "INDEX idx_ratings_target_date (feedback_target, created_at)"
+        ]
+      },
+      {
+        "name": "bookmarks",
+        "description": "รายการหนังสือที่สมาชิกบันทึกไว้",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "user_id": "BIGINT UNSIGNED NOT NULL",
+          "biblio_id": "BIGINT UNSIGNED NOT NULL",
+          "note": "TEXT NULL",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+          "FOREIGN KEY (biblio_id) REFERENCES biblios(id) ON DELETE CASCADE"
+        ],
+        "indexes": [
+          "UNIQUE KEY uq_user_bookmark (user_id, biblio_id)"
+        ]
+      },
+      {
+        "name": "notifications",
+        "description": "การแจ้งเตือนเมื่อมีหนังสือใหม่เข้าห้องสมุดตรงกับความสนใจของสมาชิก",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "user_id": "BIGINT UNSIGNED NOT NULL",
+          "biblio_id": "BIGINT UNSIGNED NULL",
+          "matched_keyword": "VARCHAR(255) NULL",
+          "similarity_score": "DOUBLE NULL",
+          "title": "VARCHAR(255) NOT NULL",
+          "message": "TEXT NOT NULL",
+          "is_read": "TINYINT(1) NOT NULL DEFAULT 0",
+          "created_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+          "FOREIGN KEY (biblio_id) REFERENCES biblios(id) ON DELETE CASCADE"
+        ],
+        "indexes": [
+          "INDEX idx_notif_user_unread (user_id, is_read, created_at)"
+        ]
+      },
+      {
+        "name": "ai_training_runs",
+        "description": "บันทึกประวัติการเทรนโมเดลและค่าความฉลาด/ความแม่นยำของ AI สำหรับ Admin",
+        "columns": {
+          "id": "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+          "model_version": "VARCHAR(64) NOT NULL",
+          "trigger_type": "ENUM('scheduled', 'manual') NOT NULL",
+          "triggered_by": "BIGINT UNSIGNED NULL",
+          "training_samples_count": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "metrics_json": "JSON NOT NULL",
+          "status": "ENUM('running', 'completed', 'failed') NOT NULL DEFAULT 'running'",
+          "artifact_path": "VARCHAR(512) NULL",
+          "started_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "finished_at": "DATETIME NULL"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (triggered_by) REFERENCES users(id) ON DELETE SET NULL"
+        ]
+      },
+      {
+        "name": "ils_availability_cache",
+        "description": "แคชสถานะการยืม-คืนหนังสือจากระบบห้องสมุดอัตโนมัติ (Koha/ILS) เพื่อลดภาระ API",
+        "columns": {
+          "biblio_id": "BIGINT UNSIGNED PRIMARY KEY",
+          "status_json": "JSON NOT NULL",
+          "available_copies": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "total_copies": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "cached_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        },
+        "foreign_keys": [
+          "FOREIGN KEY (biblio_id) REFERENCES biblios(id) ON DELETE CASCADE"
+        ]
+      }
+    ]
+  },
+  "functional_modules": [
+    {
+      "module_id": "M1_MARC_ETL",
+      "name": "MARC 21 Incremental Import & Vectorization Pipeline",
+      "requirements": [
+        "หน้า Admin (PHP + AJAX Dropzone) อัปโหลดไฟล์ `.mrc` ขนาดใหญ่ไปยังเซิร์ฟเวอร์ สร้างระเบียนใน `marc_import_jobs` แล้วสั่งงาน Python AI Service แบบ Background Task",
+        "Python ใช้ไลบรารี `pymarc` อ่านข้อมูล พร้อมตรวจจับและแปลง Encoding อัตโนมัติ (UTF-8, MARC-8, TIS-620/CP874 สำหรับระเบียนภาษาไทยเก่า)",
+        "สกัดฟิลด์บรรณานุกรม: Tag 001 (Control No), 020 (ISBN), 050/082 (Call No), 100/700 (Authors), 245 (Title/Subtitle), 250 (Edition), 260/264 (Publisher/Year), 520 (Abstract), 650/651 (Subjects), 008/041 (Language)",
+        "ทำ Upsert ลง MySQL (`INSERT ... ON DUPLICATE KEY UPDATE` โดยใช้ `control_number`) และตัดคำภาษาไทยด้วย `PyThaiNLP` เก็บลง `searchable_tokenized_text` เพื่อให้ MySQL FULLTEXT ค้นหาภาษาไทยได้แม่นยำ",
+        "สร้าง Vector Embedding ด้วย `BAAI/bge-m3` แบบ Batch แล้ว Upsert ลง Qdrant Collection (`books_vectors`)",
+        "หลัง Import เสร็จ ให้จับคู่หนังสือใหม่กับ `user_interests` ใน Qdrant แล้วแทรกข้อมูลลงตาราง `notifications` ใน MySQL เพื่อแจ้งเตือนสมาชิกทันที"
+      ]
+    },
+    {
+      "module_id": "M2_AUTH_LDAP_PDPA",
+      "name": "PHP LDAP Authentication, Persistent Session & PDPA Compliance",
+      "requirements": [
+        "PHP `ext-ldap` เชื่อมต่อ LDAP/LDAPS ของมหาวิทยาลัย ดึงข้อมูลชื่อ, อีเมล, คณะ, สาขา และสถานะผู้ใช้ มา Upsert ลงตาราง `users`",
+        "สร้าง Persistent Session Token (สุ่ม 32 bytes ด้วย `random_bytes`, เก็บ SHA-256 hash ลง `user_sessions`) ส่งให้ Browser เป็น `HttpOnly; Secure; SameSite=Lax` Cookie อายุ 30 วัน (Sliding expiration) ไม่ต้อง Login ซ้ำ",
+        "Cold-Start Onboarding: สมาชิกที่เข้าครั้งแรกจะเห็น Modal ขอความยินยอม PDPA และให้เลือกหัวข้อ/คีย์เวิร์ดที่สนใจ โดยใช้ข้อมูลคณะจาก LDAP แนะนำแท็กเริ่มต้น",
+        "PDPA Controls: หน้าประวัติสืบค้นมีปุ่มลบทีละรายการหรือลบทั้งหมด และก่อนเทรนโมเดล AI ส่วนกลาง ระบบจะทำ Anonymization ตัดข้อมูลระบุตัวตนออก"
+      ]
+    },
+    {
+      "module_id": "M3_AI_SEARCH_AND_RAG",
+      "name": "PHP PDO + Python Hybrid AI Search & Strict RAG Chat",
+      "requirements": [
+        "Hybrid Search: PHP REST API (`/api/v1/search`) รับคำค้นหา -> ค้นหา Keyword จาก MySQL FULLTEXT + เรียก Python AI ค้นหา Vector จาก Qdrant และทำ RRF + Personalized Re-ranking (LightGBM)",
+        "Graceful Fallback: หาก Python AI Service ไม่ตอบสนองภายใน timeout (เช่น 3 วินาที) PHP จะสลับไปส่งผลลัพธ์จาก MySQL FULLTEXT ทันทีเพื่อให้ระบบค้นหาไม่ล่ม",
+        "AI Chat / Conversational Discovery: หน้าเว็บมี AI Assistant Drawer ที่รับคำถามภาษาธรรมชาติ -> PHP Proxy ส่งไปยัง Python Strict RAG -> ตอบแบบ Streaming (SSE) โดยอ้างอิงเฉพาะ `biblio_id` ที่มีจริงใน MySQL พร้อมการ์ดหนังสือและลิงก์ดูรายละเอียด",
+        "ILS Real-time Availability: PHP Adapter ดึงสถานะว่าง/ถูกยืมจาก Koha REST API (พร้อม Cache ใน `ils_availability_cache` 120 วินาที)",
+        "Faceted Filters: กรองตามปีพิมพ์, ภาษา, หัวเรื่อง, ผู้แต่ง และสถานะว่างบนชั้น"
+      ]
+    },
+    {
+      "module_id": "M4_CONTINUOUS_LEARNING",
+      "name": "Feedback Loop & Self-Improving AI Training System",
+      "requirements": [
+        "Implicit Feedback: JS ส่ง Beacon/Fetch ไปยัง PHP REST API (`/api/v1/events/interaction`) บันทึกการคลิก, Dwell Time, Bookmark, กดดูสถานะยืม ลง `interaction_events`",
+        "Explicit Feedback: ระบบให้คะแนน 1-5 ดาว และคอมเมนต์ (`/api/v1/ratings`) สำหรับผลลัพธ์การค้นหา, หนังสือแนะนำ, และคำตอบ AI Chat",
+        "Online Personalization: PHP แจ้ง Python AI อัปเดต User Interest Vector ใน Qdrant ด้วย EMA ทันทีที่มีกิจกรรมเชิงบวก (น้ำหนัก: rating 5 > bookmark > borrow_click > dwell > click > search)",
+        "Scheduled Retraining: Cron / APScheduler เรียก Python Trainer ดึงข้อมูลจาก MySQL มาเทรน LightGBM Re-ranker เวอร์ชันใหม่ คำนวณ NDCG@5, MRR, CTR และสลับใช้โมเดลอัตโนมัติเมื่อแม่นยำขึ้น"
+      ]
+    },
+    {
+      "module_id": "M5_PORTALS_UX_UI",
+      "name": "Modern Multi-Role PHP + Bootstrap 5 UX/UI (Guest, Member, Admin)",
+      "requirements": [
+        "Guest Portal (ไม่ต้อง Login): หน้าค้นหาที่ทันสมัย โหลดเร็ว มี Instant Autocomplete, Hybrid Search, AI Chat Drawer, หน้าแสดงรายละเอียดบรรณานุกรม + หนังสือคล้ายกัน, กด Rating ได้",
+        "Member Portal (Login แล้ว): ทุกความสามารถของ Guest + แถบ 'AI แนะนำสำหรับคุณ (For You)', หน้าประวัติการสืบค้น (DataTables + ค้นหาซ้ำ/ลบประวัติ), หน้าจัดการคีย์เวิร์ดความสนใจ (Interest Tags), กระดิ่งแจ้งเตือนหนังสือใหม่, หน้า Bookmark",
+        "Admin Portal: Unified Sidebar Layout, หน้าอัปโหลดและติดตามสถานะ Import ไฟล์ `.mrc` (Real-time progress polling), หน้าจัดการสิทธิ์ Admin/Member (DataTables), หน้าสั่ง Retrain AI",
+        "Design System: Bootstrap 5.3 + Custom Modern CSS (Light/Dark Mode toggle), ฟอนต์ภาษาไทยอ่านง่าย (IBM Plex Sans Thai / Noto Sans Thai), Skeleton Loading, Mobile-First Responsive"
+      ]
+    },
+    {
+      "module_id": "M6_ADMIN_ANALYTICS",
+      "name": "Admin Intelligence Dashboard & Strategy Analytics",
+      "requirements": [
+        "AI Intelligence & Accuracy Charts (Chart.js): กราฟ CTR@5, NDCG@5, คะแนน Rating เฉลี่ยรายสัปดาห์/รายเดือน, และตารางเปรียบเทียบผลก่อน-หลังการเทรนแต่ละรอบ",
+        "Zero-Result Queries Report: ตาราง DataTables แสดงคำค้นที่หาไม่เจอในห้องสมุด เรียงตามความถี่ พร้อมปุ่ม Export CSV/Excel สำหรับฝ่ายจัดซื้อหนังสือ",
+        "Faculty & Trending Insights: กราฟหัวข้อยอดนิยมแยกตามคณะ และอัตรา Conversion จากคำแนะนำ AI ไปสู่การคลิกดู/ขอยืม",
+        "System Health Monitor: แสดงจำนวนระเบียนใน MySQL, จำนวน Vector ใน Qdrant, ความเร็วเฉลี่ย (ms), และสถานะการเชื่อมต่อ LDAP / Python AI / ILS"
+      ]
+    }
+  ],
+  "api_endpoints": {
+    "public_and_php_rest_api": {
+      "auth": [
+        "POST /api/v1/auth/login (PHP LDAP login -> create MySQL session & set HttpOnly cookie)",
+        "POST /api/v1/auth/logout",
+        "GET /api/v1/auth/me",
+        "POST /api/v1/auth/consent (save PDPA consent & initial onboarding keywords)"
+      ],
+      "search_and_ai": [
+        "GET /api/v1/search?q=&page=&limit=&year_from=&year_to=&lang=&subject=&available_only=",
+        "GET /api/v1/search/suggest?q=",
+        "POST /api/v1/ai/chat (SSE Streaming proxy to Python Strict RAG)",
+        "GET /api/v1/books/{id}",
+        "GET /api/v1/books/{id}/availability"
+      ],
+      "feedback": [
+        "POST /api/v1/events/interaction",
+        "POST /api/v1/ratings"
+      ],
+      "member": [
+        "GET /api/v1/member/recommendations",
+        "GET /api/v1/member/history",
+        "DELETE /api/v1/member/history/{id} & DELETE /api/v1/member/history",
+        "GET/POST/DELETE /api/v1/member/interests",
+        "GET/POST/DELETE /api/v1/member/bookmarks",
+        "GET/PATCH /api/v1/member/notifications"
+      ],
+      "admin": [
+        "POST /api/v1/admin/marc/upload",
+        "GET /api/v1/admin/marc/jobs",
+        "GET /api/v1/admin/analytics/overview",
+        "GET /api/v1/admin/analytics/ai-performance",
+        "GET /api/v1/admin/analytics/zero-results?export=csv",
+        "GET /api/v1/admin/analytics/faculty-trends",
+        "POST /api/v1/admin/ai/retrain",
+        "GET/PATCH /api/v1/admin/users"
+      ],
+      "system": [
+        "GET /api/v1/health"
+      ]
+    },
+    "internal_python_ai_api": {
+      "auth_header": "X-Internal-API-Key",
+      "endpoints": [
+        "POST /internal/marc/import (parse .mrc, tokenize Thai, embed BGE-M3, upsert MySQL & Qdrant, match notifications)",
+        "POST /internal/search/hybrid (semantic search Qdrant + RRF fusion + LightGBM personalized re-rank)",
+        "POST /internal/chat/rag (Strict RAG SSE streaming response grounded in MySQL biblios)",
+        "POST /internal/users/update-vector (online EMA update of user interest vector)",
+        "POST /internal/users/recommendations (retrieve personalized book IDs from Qdrant + Re-ranker)",
+        "POST /internal/train/reranker (train LightGBM model from MySQL logs & save metrics to ai_training_runs)",
+        "GET /internal/health"
+      ]
+    }
+  },
+  "project_directory_structure": {
+    "root": [
+      "docker-compose.yml",
+      ".env.example",
+      "README.md",
+      "nginx/nginx.conf",
+      "database/migrations/001_init_schema.sql",
+      "web/",
+      "ai-service/"
+    ],
+    "php_web_structure": [
+      "web/composer.json",
+      "web/public/index.php",
+      "web/public/.htaccess",
+      "web/public/assets/css/app.css",
+      "web/public/assets/js/api.js",
+      "web/public/assets/js/search.js",
+      "web/public/assets/js/ai-chat.js",
+      "web/public/assets/js/tracker.js",
+      "web/public/assets/js/admin-dashboard.js",
+      "web/src/Config/Database.php",
+      "web/src/Config/Env.php",
+      "web/src/Core/Router.php",
+      "web/src/Core/Response.php",
+      "web/src/Core/Csrf.php",
+      "web/src/Middleware/AuthMiddleware.php",
+      "web/src/Middleware/RateLimitMiddleware.php",
+      "web/src/Services/LdapAuthService.php",
+      "web/src/Services/SessionService.php",
+      "web/src/Services/AiClientService.php",
+      "web/src/Services/IlsAvailabilityService.php",
+      "web/src/Repositories/BiblioRepository.php",
+      "web/src/Repositories/UserRepository.php",
+      "web/src/Repositories/AnalyticsRepository.php",
+      "web/src/Controllers/Api/AuthController.php",
+      "web/src/Controllers/Api/SearchController.php",
+      "web/src/Controllers/Api/BookController.php",
+      "web/src/Controllers/Api/FeedbackController.php",
+      "web/src/Controllers/Api/MemberController.php",
+      "web/src/Controllers/Api/AdminController.php",
+      "web/src/Controllers/Web/PageController.php",
+      "web/views/layouts/main.php",
+      "web/views/layouts/admin.php",
+      "web/views/public/home.php",
+      "web/views/public/book-detail.php",
+      "web/views/auth/login.php",
+      "web/views/member/dashboard.php",
+      "web/views/member/history.php",
+      "web/views/member/interests.php",
+      "web/views/member/bookmarks.php",
+      "web/views/admin/dashboard.php",
+      "web/views/admin/marc-import.php",
+      "web/views/admin/ai-training.php",
+      "web/views/admin/zero-results.php",
+      "web/views/admin/users.php",
+      "web/tests/"
+    ],
+    "python_ai_service_structure": [
+      "ai-service/Dockerfile",
+      "ai-service/requirements.txt",
+      "ai-service/app/main.py",
+      "ai-service/app/core/config.py",
+      "ai-service/app/core/security.py",
+      "ai-service/app/db/mysql_client.py",
+      "ai-service/app/db/qdrant_client.py",
+      "ai-service/app/ml/thai_nlp.py",
+      "ai-service/app/ml/embedder.py",
+      "ai-service/app/ml/reranker.py",
+      "ai-service/app/ml/trainer.py",
+      "ai-service/app/services/marc_etl.py",
+      "ai-service/app/services/hybrid_search.py",
+      "ai-service/app/services/rag_engine.py",
+      "ai-service/app/services/recommender.py",
+      "ai-service/tests/"
+    ]
+  },
+  "development_phases": [
+    {
+      "phase": 1,
+      "name": "MySQL Schema, PHP PDO Core, LDAP Auth & MARC 21 ETL",
+      "tasks": [
+        "สร้าง MySQL 8 Migration (`001_init_schema.sql`) ครบทั้ง 12 ตารางพร้อม FULLTEXT และ Foreign Key Indexes",
+        "วางโครงสร้าง PHP 8.2+ PDO REST API (Router, Database Singleton PDO, CSRF, Rate Limiter, JSON Response, Composer)",
+        "พัฒนา PHP LDAP Auth + Persistent Session (`user_sessions`) + RBAC (Guest/Member/Admin) + PDPA Consent",
+        "พัฒนา Python AI Service (`/internal/marc/import`) ใช้ `pymarc` + Encoding detector + `PyThaiNLP` + `BGE-M3` -> Upsert ลง MySQL และ Qdrant",
+        "เขียนและรัน PHPUnit + Pytest ทดสอบ Auth และ Import ไฟล์ `.mrc` จริง"
+      ],
+      "acceptance_criteria": "อัปโหลดไฟล์ `.mrc` ผ่านหน้า PHP Admin แล้วนำเข้า MySQL + Qdrant ได้โดยไม่ซ้ำ และ Login ผ่าน LDAP พร้อม Persistent Session ได้จริง"
+    },
+    {
+      "phase": 2,
+      "name": "Hybrid AI Search, Strict RAG Chat, ILS Adapter & Public UI",
+      "tasks": [
+        "พัฒนา PHP `/api/v1/search` ผสาน MySQL FULLTEXT กับ Python Qdrant Hybrid Search + Graceful Fallback",
+        "พัฒนา Python Strict RAG Chat (`/internal/chat/rag`) และ PHP SSE Proxy (`/api/v1/ai/chat`) พร้อม Anti-Hallucination Guardrail",
+        "พัฒนา PHP Koha/ILS Availability Adapter พร้อม MySQL Cache (`ils_availability_cache`)",
+        "พัฒนาหน้า Public/Guest UI (Bootstrap 5.3 + AJAX + AI Chat Drawer + Book Detail Page + Autocomplete)",
+        "ทดสอบความเร็วการค้นหาและยืนยันว่า AI ตอบอ้างอิงเฉพาะหนังสือใน MySQL เท่านั้น"
+      ],
+      "acceptance_criteria": "ค้นหาภาษาไทย-อังกฤษได้รวดเร็วแม่นยำ แชทถาม AI แบบ Streaming ได้ และแสดงสถานะหนังสือแบบ Real-time"
+    },
+    {
+      "phase": 3,
+      "name": "Personalization, Feedback Loop & Self-Learning Pipeline",
+      "tasks": [
+        "พัฒนา PHP Interaction Tracking (`/api/v1/events/interaction`) และ Rating API (`/api/v1/ratings`) พร้อม JS Tracker (click, dwell time, bookmark)",
+        "พัฒนา Online EMA User Interest Vector Update ใน Qdrant และระบบแนะนำหนังสือเฉพาะบุคคล (For You + Cold-Start จากคณะ/Onboarding)",
+        "พัฒนา New Arrival Matcher แจ้งเตือนลงตาราง `notifications` เมื่อมีการ Import หนังสือใหม่ตรงกับ `user_interests`",
+        "พัฒนา LightGBM Re-ranker และสคริปต์เทรนอัตโนมัติ (Cron/APScheduler) พร้อมบันทึกค่า NDCG@5/MRR ลง `ai_training_runs`",
+        "พัฒนาหน้า Member Portal ครบทุกหน้า (Dashboard, History + DataTables + Delete, Interests, Bookmarks, Notifications)"
+      ],
+      "acceptance_criteria": "ทุกกิจกรรมถูกเก็บลง MySQL, อัปเดตความสนใจผู้ใช้แบบ Real-time, และเทรนโมเดล Re-ranker เวอร์ชันใหม่ได้จริง"
+    },
+    {
+      "phase": 4,
+      "name": "Admin Analytics Dashboard, Hardening & Production Deployment",
+      "tasks": [
+        "พัฒนา Admin Analytics Dashboard (Bootstrap 5 + Chart.js + DataTables): กราฟความแม่นยำ AI (CTR@5, NDCG, Rating), รายงาน Zero-Result Queries + Export CSV, สถิติแยกตามคณะ",
+        "พัฒนาหน้า MARC Import Monitor, หน้าสั่ง Manual AI Retrain, และหน้าจัดการสิทธิ์ผู้ใช้",
+        "ทำ Production Hardening: Nginx/Apache Security Headers, Rate Limiting, Input Validation, File Upload Security, Structured Logs",
+        "รัน Full Test Suite และเขียนคู่มือติดตั้งจริงบน Ubuntu 24.04 (ทั้งแบบ Native และ Docker Compose) รวมถึงการรันทดสอบบน XAMPP"
+      ],
+      "acceptance_criteria": "ระบบทั้งหมดพร้อม Deploy ใช้งานจริงบนเซิร์ฟเวอร์ Production โดยไม่มี Error, Security Hole หรือ Mock Code"
+    }
+  ],
+  "production_readiness_checklist": {
+    "security": [
+      "100% PHP PDO Prepared Statements (no string interpolation in SQL)",
+      "CSRF protection on state-changing requests + XSS output escaping (`htmlspecialchars`)",
+      "Internal Python AI Service bound to localhost/private network with `X-Internal-API-Key` verification",
+      "HTTPS/TLS + Security Headers (HSTS, CSP, X-Frame-Options, X-Content-Type-Options)",
+      "Strict `.mrc` upload validation (extension, size limit, MIME/header validation, non-executable upload directory)",
+      "PDPA compliance: consent timestamp, self-service history deletion, anonymization before global training"
+    ],
+    "performance": [
+      "MySQL 8 FULLTEXT index on PyThaiNLP-tokenized text + proper composite B-Tree indexes",
+      "Qdrant HNSW vector index for sub-50ms semantic retrieval",
+      "MySQL caching for ILS real-time availability (120s TTL) + DataTables server-side pagination",
+      "Graceful fallback to MySQL FULLTEXT if Python AI service times out"
+    ],
+    "maintainability": [
+      "Idempotent SQL migration scripts in `database/migrations/`",
+      "Automated daily `mysqldump` + Qdrant snapshot backup scripts",
+      "Complete `.env.example` and step-by-step Ubuntu 24.04 + XAMPP deployment guide in `README.md`"
+    ]
+  }
+}

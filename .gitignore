@@ -1,0 +1,41 @@
+# Environment & secrets (NEVER commit .env)
+.env
+.env.local
+.env.*.local
+
+# PHP / Composer
+web/vendor/
+web/.phpunit.result.cache
+web/phpunit.result.cache
+
+# Web runtime storage (rate limits, uploaded MARC files, temp test dirs)
+web/storage/ratelimit/*
+!web/storage/ratelimit/.gitkeep
+web/storage/uploads/marc/*.mrc
+web/storage/uploads/marc/*.MRC
+web/storage/tmp_test_*
+web/storage/logs/*
+
+# Python / AI microservice
+ai-service/.venv/
+ai-service/venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+ai-service/.pytest_cache/
+
+# AI runtime vector & model data
+data/
+ai-service/data/faiss/*
+ai-service/data/models/*
+ai-service/data/pythainlp/*
+!ai-service/data/faiss/.gitkeep
+!ai-service/data/models/.gitkeep
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

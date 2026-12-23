@@ -1,0 +1,563 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers\Web;
+
+use App\Core\Csrf;
+use App\Core\Response;
+use App\Repositories\BiblioRepository;
+use RuntimeException;
+
+final class PageController
+{
+    private readonly string $viewsDir;
+
+    public function __construct(
+        private readonly Csrf $csrf,
+        private readonly BiblioRepository $biblioRepository,
+        ?string $viewsDir = null
+    ) {
+        $this->viewsDir = $viewsDir ?? dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . 'views';
+    }
+
+    /**
+     * GET /
+     *
+     * @param array<string, mixed> $request
+     */
+    public function home(array $request): Response
+    {
+        /** @var array<string, mixed> $query */
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $totalCatalogCount = 0;
+        try {
+            $totalCatalogCount = $this->biblioRepository->countActive();
+        } catch (\Throwable) {
+            $totalCatalogCount = 0;
+        }
+
+        $html = $this->renderPage('public/home', [
+            'title' => 'สืบค้นหนังสือและทรัพยากรสารสนเทศ',
+            'activeNav' => 'home',
+            'user' => $user,
+            'extraScripts' => ['/assets/js/search.js'],
+            'initialQuery' => [
+                'q' => is_string($query['q'] ?? null) ? trim($query['q']) : '',
+                'year_from' => is_string($query['year_from'] ?? null) ? trim($query['year_from']) : '',
+                'year_to' => is_string($query['year_to'] ?? null) ? trim($query['year_to']) : '',
+                'lang' => is_string($query['lang'] ?? null) ? trim($query['lang']) : '',
+                'subject' => is_string($query['subject'] ?? null) ? trim($query['subject']) : '',
+                'available_only' => ($query['available_only'] ?? '') === '1' || ($query['available_only'] ?? '') === 'true',
+            ],
+            'totalCatalogCount' => $totalCatalogCount,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /books/{id}
+     *
+     * @param array<string, mixed> $request
+     */
+    public function bookDetail(array $request): Response
+    {
+        /** @var array<string, mixed> $params */
+        $params = is_array($request['params'] ?? null) ? $request['params'] : [];
+        $rawId = $params['id'] ?? $request['id'] ?? null;
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $book = null;
+        $similarBooks = [];
+        $statusCode = 404;
+
+        if ($rawId !== null && ctype_digit((string) $rawId)) {
+            $bookId = (int) $rawId;
+            if ($bookId > 0) {
+                $book = $this->biblioRepository->findById($bookId);
+                if (is_array($book)) {
+                    $statusCode = 200;
+                    if (method_exists($this->biblioRepository, 'findSimilarBySubjects')) {
+                        try {
+                            /** @var list<array<string, mixed>> $similarBooks */
+                            $similarBooks = $this->biblioRepository->findSimilarBySubjects($bookId, 6);
+                        } catch (\Throwable) {
+                            $similarBooks = [];
+                        }
+                    }
+                }
+            }
+        }
+
+        $pageTitle = is_array($book) && !empty($book['title'])
+            ? (string) $book['title']
+            : 'ไม่พบรายการหนังสือ';
+
+        $html = $this->renderPage('public/book-detail', [
+            'title' => $pageTitle,
+            'activeNav' => 'book',
+            'user' => $user,
+            'book' => $book,
+            'similarBooks' => $similarBooks,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, $statusCode);
+    }
+
+    /**
+     * GET /login
+     *
+     * @param array<string, mixed> $request
+     */
+    public function login(array $request): Response
+    {
+        /** @var array<string, mixed> $query */
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+        $rawRedirect = is_string($query['next'] ?? null)
+            ? trim($query['next'])
+            : (is_string($query['redirect'] ?? null) ? trim($query['redirect']) : '');
+
+        // Prevent open redirects: only allow same-origin relative paths
+        $redirectTo = ($rawRedirect !== '' && str_starts_with($rawRedirect, '/') && !str_starts_with($rawRedirect, '//'))
+            ? $rawRedirect
+            : '';
+
+        $html = $this->renderPage('auth/login', [
+            'title' => 'เข้าสู่ระบบมหาวิทยาลัย',
+            'activeNav' => 'login',
+            'user' => $user,
+            'redirectTo' => $redirectTo,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /member/dashboard
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberDashboard(array $request): Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, '/member/dashboard');
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/dashboard', [
+            'title' => 'พอร์ทัลสมาชิก & AI แนะนำสำหรับคุณ',
+            'activeNav' => 'member',
+            'user' => $user,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /member/holds
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberHolds(array $request): Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, '/member/holds');
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/holds', [
+            'title' => 'รายการจองหนังสือของฉัน (Koha)',
+            'activeNav' => 'holds',
+            'user' => $user,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /member/history
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberHistory(array $request): Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, '/member/history');
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/history', [
+            'title' => 'ประวัติการสืบค้น (PDPA Self-Service)',
+            'activeNav' => 'history',
+            'user' => $user,
+            'extraStyles' => [
+                'https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css',
+            ],
+            'extraExternalScripts' => [
+                'https://code.jquery.com/jquery-3.7.1.min.js',
+                'https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js',
+                'https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js',
+            ],
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /member/interests
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberInterests(array $request): Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, '/member/interests');
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/interests', [
+            'title' => 'จัดการหัวข้อที่สนใจ & แจ้งเตือนหนังสือใหม่',
+            'activeNav' => 'interests',
+            'user' => $user,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /member/bookmarks
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberBookmarks(array $request): Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, '/member/bookmarks');
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/bookmarks', [
+            'title' => 'รายการหนังสือที่บันทึกไว้',
+            'activeNav' => 'bookmarks',
+            'user' => $user,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin and GET /admin/dashboard
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminDashboard(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/dashboard');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/dashboard', [
+            'title' => 'Admin Analytics Dashboard',
+            'activeAdminNav' => 'dashboard',
+            'user' => $user,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin/marc-import
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminMarcImport(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/marc-import');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/marc-import', [
+            'title' => 'นำเข้าไฟล์ MARC 21 (.mrc)',
+            'activeAdminNav' => 'marc-import',
+            'user' => $user,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin/ai-training
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminAiTraining(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/ai-training');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/ai-training', [
+            'title' => 'AI Model Training & Re-ranker',
+            'activeAdminNav' => 'ai-training',
+            'user' => $user,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin/zero-results
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminZeroResults(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/zero-results');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/zero-results', [
+            'title' => 'รายงานคำค้นหาไม่พบ (Zero-Result Queries)',
+            'activeAdminNav' => 'zero-results',
+            'user' => $user,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin/users
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminUsers(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/users');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/users', [
+            'title' => 'จัดการสิทธิ์ผู้ใช้งาน (Users & RBAC)',
+            'activeAdminNav' => 'users',
+            'user' => $user,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * Render a view template file to string with strict XSS escaping helper `$e`.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function render(string $view, array $data = []): string
+    {
+        $sanitizedView = ltrim(str_replace(['..', '\\'], ['', '/'], $view), '/');
+        $filePath = $this->viewsDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $sanitizedView) . '.php';
+
+        if (!is_file($filePath)) {
+            throw new RuntimeException(sprintf('View template "%s" not found.', $sanitizedView));
+        }
+
+        $e = static fn (mixed $value): string => self::e($value);
+        $baseUrl = $data['baseUrl'] ?? $this->resolveBaseUrl();
+
+        extract($data, EXTR_SKIP);
+
+        ob_start();
+        try {
+            require $filePath;
+            $output = ob_get_clean();
+            return is_string($output) ? $output : '';
+        } catch (\Throwable $ex) {
+            ob_end_clean();
+            throw $ex;
+        }
+    }
+
+    /**
+     * Escape output safely for HTML contexts (100% XSS protection).
+     */
+    public static function e(mixed $value): string
+    {
+        if ($value === null) {
+            return '';
+        }
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    /**
+     * Redirect unauthenticated users to /login?next=...
+     *
+     * @param array<string, mixed> $request
+     */
+    private function requireMemberOrRedirect(array $request, string $fallbackPath): ?Response
+    {
+        if (is_array($request['user'] ?? null)) {
+            return null;
+        }
+
+        $baseUrl = $this->resolveBaseUrl();
+        $path = is_string($request['path'] ?? null) && str_starts_with($request['path'], '/')
+            ? $request['path']
+            : $fallbackPath;
+        $nextUrl = $baseUrl . $path;
+        $loginUrl = $baseUrl . '/login?next=' . rawurlencode($nextUrl);
+
+        return Response::html('', 302, ['Location' => $loginUrl]);
+    }
+
+    /**
+     * Require authenticated admin user:
+     * - Guest -> 302 redirect to /login?next=...
+     * - Non-admin -> 403 HTML Forbidden page
+     *
+     * @param array<string, mixed> $request
+     */
+    private function requireAdminOrRespond(array $request, string $fallbackPath): ?Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, $fallbackPath);
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $role = (string) ($user['role'] ?? 'member');
+        if ($role !== 'admin') {
+            $baseUrl = $this->resolveBaseUrl();
+            $csrfToken = $this->csrf->generateToken();
+            $forbiddenContent = '<div class="container py-5"><div class="opac-card p-5 text-center mx-auto" style="max-width: 34rem;">'
+                . '<i class="bi bi-shield-exclamation display-4 text-danger d-block mb-3"></i>'
+                . '<h1 class="h4 fw-bold mb-2">ไม่มีสิทธิ์เข้าถึงหน้านี้ (403 Forbidden)</h1>'
+                . '<p class="small text-body-secondary mb-4">หน้านี้สงวนไว้สำหรับผู้ดูแลระบบ (Admin) เท่านั้น หากคุณต้องการสิทธิ์เข้าถึงกรุณาติดต่อผู้ดูแลระบบห้องสมุด</p>'
+                . '<a href="' . self::e($baseUrl . '/') . '" class="btn btn-primary rounded-pill px-4">'
+                . '<i class="bi bi-arrow-left me-1"></i>กลับไปหน้าสืบค้นหนังสือ</a>'
+                . '</div></div>';
+
+            $html = $this->render('layouts/main', [
+                'title' => '403 Forbidden',
+                'content' => $forbiddenContent,
+                'csrfToken' => $csrfToken,
+                'baseUrl' => $baseUrl,
+                'user' => $user,
+                'activeNav' => '',
+                'extraStyles' => [],
+                'extraExternalScripts' => [],
+                'extraScripts' => [],
+            ]);
+
+            return Response::html($html, 403);
+        }
+
+        return null;
+    }
+
+    /**
+     * Render a view wrapped inside the unified Admin Sidebar layout.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function renderAdminPage(string $view, array $data): string
+    {
+        $baseUrl = $this->resolveBaseUrl();
+        $csrfToken = $this->csrf->generateToken();
+
+        $viewData = array_merge($data, [
+            'baseUrl' => $baseUrl,
+            'csrfToken' => $csrfToken,
+        ]);
+
+        $content = $this->render($view, $viewData);
+
+        return $this->render('layouts/admin', [
+            'title' => (string) ($data['title'] ?? 'Admin Dashboard'),
+            'content' => $content,
+            'csrfToken' => $csrfToken,
+            'baseUrl' => $baseUrl,
+            'user' => $data['user'] ?? null,
+            'activeAdminNav' => (string) ($data['activeAdminNav'] ?? 'dashboard'),
+        ]);
+    }
+
+    /**
+     * Render a view wrapped inside the main public layout.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function renderPage(string $view, array $data): string
+    {
+        $baseUrl = $this->resolveBaseUrl();
+        $csrfToken = $this->csrf->generateToken();
+
+        $viewData = array_merge($data, [
+            'baseUrl' => $baseUrl,
+            'csrfToken' => $csrfToken,
+        ]);
+
+        $content = $this->render($view, $viewData);
+
+        return $this->render('layouts/main', [
+            'title' => (string) ($data['title'] ?? 'AI Library OPAC'),
+            'content' => $content,
+            'csrfToken' => $csrfToken,
+            'baseUrl' => $baseUrl,
+            'user' => $data['user'] ?? null,
+            'activeNav' => (string) ($data['activeNav'] ?? 'home'),
+            'extraStyles' => is_array($data['extraStyles'] ?? null) ? $data['extraStyles'] : [],
+            'extraExternalScripts' => is_array($data['extraExternalScripts'] ?? null) ? $data['extraExternalScripts'] : [],
+            'extraScripts' => is_array($data['extraScripts'] ?? null) ? $data['extraScripts'] : [],
+        ]);
+    }
+
+    private function resolveBaseUrl(): string
+    {
+        $scriptName = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+        if ($scriptName === '') {
+            return '';
+        }
+
+        $scriptDir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
+        if ($scriptDir === '' || $scriptDir === '/' || $scriptDir === '.') {
+            return '';
+        }
+
+        return $scriptDir;
+    }
+}

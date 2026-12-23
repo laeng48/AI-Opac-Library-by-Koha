@@ -1,0 +1,72 @@
+# ==============================================================================
+# Next-Gen AI OPAC — Python AI Microservice systemd Unit (Ubuntu 24.04 LTS)
+# ==============================================================================
+# Installation:
+#   sudo cp /opt/opac/systemd/opac-ai.service /etc/systemd/system/opac-ai.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now opac-ai.service
+#   sudo systemctl status opac-ai.service
+#   sudo journalctl -u opac-ai.service -f
+# ==============================================================================
+
+[Unit]
+Description=Next-Gen AI OPAC — Python FastAPI AI Microservice (Internal Only)
+Documentation=file:///opt/opac/README.md
+After=network-online.target mysql.service qdrant.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opac-ai
+Group=www-data
+WorkingDirectory=/opt/opac/ai-service
+EnvironmentFile=/opt/opac/.env
+Environment="PYTHONUNBUFFERED=1"
+Environment="PYTHONDONTWRITEBYTECODE=1"
+
+# Strictly bound to localhost (127.0.0.1:8001) — never expose directly to internet!
+ExecStart=/opt/opac/ai-service/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 \
+    --port 8001 \
+    --workers 1 \
+    --proxy-headers \
+    --log-level info
+
+# Optional multi-worker alternative (requires gunicorn installed in .venv and RETRAIN_CRON_ENABLED=false):
+# ExecStart=/opt/opac/ai-service/.venv/bin/gunicorn app.main:app \
+#     -k uvicorn.workers.UvicornWorker \
+#     --bind 127.0.0.1:8001 \
+#     --workers 2 \
+#     --timeout 120 \
+#     --access-logfile - \
+#     --error-logfile -
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=90s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+LimitNOFILE=65535
+
+# Logging to systemd journal (viewable via journalctl -u opac-ai)
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=opac-ai
+
+# Systemd Security Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/opt/opac/ai-service/data /var/log/opac
+ReadOnlyPaths=/opt/opac/web/storage/uploads/marc
+
+[Install]
+WantedBy=multi-user.target
