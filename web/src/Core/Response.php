@@ -100,6 +100,25 @@ final class Response
     }
 
     /**
+     * Return a binary response (e.g. cached book cover image).
+     *
+     * @param array<string, string> $headers
+     */
+    public static function binary(string $bytes, string $contentType, int $statusCode = 200, array $headers = []): self
+    {
+        return new self(
+            $statusCode,
+            [],
+            array_merge([
+                'Content-Type' => $contentType,
+                'Content-Length' => (string) strlen($bytes),
+                'Cache-Control' => 'public, max-age=604800',
+            ], $headers),
+            $bytes
+        );
+    }
+
+    /**
      * Return a streaming response (e.g. Server-Sent Events for AI RAG Chat).
      *
      * @param array<string, string> $headers

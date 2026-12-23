@@ -611,8 +611,18 @@
         const card = document.createElement('article');
         card.className = 'opac-card opac-book-card p-3 p-md-4';
 
-        const coverHtml = book.cover_url
-            ? '<img src="' + api.escapeHtml(book.cover_url) + '" alt="' + title + '" class="opac-book-cover" loading="lazy">'
+        const coverSrc = book.cover_url
+            ? String(book.cover_url)
+            : (id > 0 ? api.url('/api/v1/books/' + id + '/cover?size=thumb') : '');
+        const coverHtml = coverSrc
+            ? '<img src="' +
+              api.escapeHtml(coverSrc) +
+              '" alt="' +
+              title +
+              '" class="opac-book-cover" loading="lazy" onerror="this.classList.add(\'d-none\');if(this.nextElementSibling)this.nextElementSibling.classList.remove(\'d-none\');">' +
+              '<div class="opac-book-cover-placeholder d-none"><i class="bi bi-book fs-4 mb-1"></i><span style="font-size:0.68rem;">' +
+              (callNo || 'BOOK') +
+              '</span></div>'
             : '<div class="opac-book-cover-placeholder"><i class="bi bi-book fs-4 mb-1"></i><span style="font-size:0.68rem;">' +
               (callNo || 'BOOK') +
               '</span></div>';

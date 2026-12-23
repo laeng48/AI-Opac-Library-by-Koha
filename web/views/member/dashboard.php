@@ -404,6 +404,13 @@ document.addEventListener('DOMContentLoaded', function () {
                           api.escapeHtml(reasonText) + '</div>'
                         : '';
 
+                    var coverSrc = book.cover_url
+                        ? String(book.cover_url)
+                        : (id > 0 ? api.url('/api/v1/books/' + id + '/cover?size=thumb') : '');
+                    var recCoverHtml = coverSrc
+                        ? '<img src="' + api.escapeHtml(coverSrc) + '" alt="' + title + '" class="rounded border flex-shrink-0" style="width: 52px; height: 74px; object-fit: cover;" loading="lazy" onerror="this.classList.add(\'d-none\');">'
+                        : '';
+
                     var col = document.createElement('div');
                     col.className = 'col-md-6 col-lg-4';
                     col.innerHTML =
@@ -412,13 +419,17 @@ document.addEventListener('DOMContentLoaded', function () {
                         '<div class="d-flex flex-wrap gap-1">' + topBadges + '</div>' +
                         (ratingCount > 0 ? '<span class="badge text-bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>' + avgRating.toFixed(1) + '</span>' : '') +
                         '</div>' +
+                        '<div class="d-flex gap-2 align-items-start mb-2">' +
+                        recCoverHtml +
+                        '<div class="min-w-0 flex-grow-1">' +
                         '<h3 class="h6 fw-bold mb-1">' +
                         '<a href="' + api.escapeHtml(detailUrl) + '" class="text-body text-decoration-none" ' +
                         'data-track-biblio-id="' + id + '" data-track-event="rec_click" data-track-rank="' + (index + 1) + '">' +
                         title + '</a></h3>' +
-                        '<div class="small text-body-secondary mb-2">' + author + '</div>' +
+                        '<div class="small text-body-secondary mb-1">' + author + '</div>' +
                         reasonHtml +
-                        (callNo ? '<div class="small mb-3"><code>' + callNo + '</code></div>' : '') +
+                        (callNo ? '<div class="small"><code>' + callNo + '</code></div>' : '') +
+                        '</div></div>' +
                         '<div class="mt-auto pt-2 border-top d-flex align-items-center justify-content-between gap-2">' +
                         '<a href="' + api.escapeHtml(detailUrl) + '" class="btn btn-sm btn-outline-primary rounded-pill px-3" ' +
                         'data-track-biblio-id="' + id + '" data-track-event="rec_click" data-track-rank="' + (index + 1) + '">ดูรายละเอียด</a>' +

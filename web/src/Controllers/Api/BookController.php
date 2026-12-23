@@ -6,15 +6,20 @@ namespace App\Controllers\Api;
 
 use App\Core\Response;
 use App\Repositories\BiblioRepository;
+use App\Services\BookCoverService;
 use App\Services\IlsAvailabilityService;
 use App\Support\MarcLinkExtractor;
 
 final class BookController
 {
+    private readonly BookCoverService $bookCoverService;
+
     public function __construct(
         private readonly BiblioRepository $biblioRepository,
-        private readonly IlsAvailabilityService $ilsAvailabilityService
+        private readonly IlsAvailabilityService $ilsAvailabilityService,
+        ?BookCoverService $bookCoverService = null
     ) {
+        $this->bookCoverService = $bookCoverService ?? new BookCoverService();
     }
 
     /**
@@ -85,6 +90,45 @@ final class BookController
         $availability['ebook_links'] = $ebookLinks;
 
         return Response::success($availability);
+    }
+
+    /**
+     * GET /api/v1/books/{id}/cover?size=thumb|full
+     * Proxies & caches Koha OPAC local cover images (filtering out Koha's 43-byte 1x1 GIF) with Open Library fallback.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function cover(array $request): Response
+    {
+        $rawId = (string) ($request['params']['id'] ?? '');
+        if (!ctype_digit($rawId) || (int) $rawId <= 0) {
+            return Response::notFound('Invalid book ID.');
+        }
+
+        $id = (int) $rawId;
+        $book = $this->biblioRepository->findById($id);
+        if ($book === null) {
+            return Response::notFound('Book not found.');
+        }
+
+        /** @var array<string, mixed> $query */
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $size = strtolower(trim((string) ($query['size'] ?? 'thumb'))) === 'full' ? 'full' : 'thumb';
+        $forceRefresh = isset($query['refresh']) && in_array(strtolower((string) $query['refresh']), ['1', 'true'], true);
+
+        $cover = $this->bookCoverService->getCover($book, $size, $forceRefresh);
+        if (!$cover['found']) {
+            return new Response(
+                404,
+                ['success' => false, 'data' => null, 'error' => ['code' => 'COVER_NOT_FOUND', 'message' => 'No cover image available.']],
+                ['Cache-Control' => 'public, max-age=3600']
+            );
+        }
+
+        return Response::binary($cover['bytes'], $cover['content_type'], 200, [
+            'X-Cover-Source' => $cover['source'],
+            'X-Cover-Cache' => $cover['cached'] ? 'HIT' : 'MISS',
+        ]);
     }
 
     /**

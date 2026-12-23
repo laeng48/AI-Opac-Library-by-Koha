@@ -164,6 +164,7 @@ $router->get('/api/v1/books/{id}', [$bookController, 'show'], [
 $router->get('/api/v1/books/{id}/availability', [$bookController, 'availability'], [
     $authMiddleware->optional(),
 ]);
+$router->get('/api/v1/books/{id}/cover', [$bookController, 'cover']);
 $router->get('/api/v1/ils/libraries', [$holdController, 'listLibraries'], [
     $authMiddleware->optional(),
 ]);

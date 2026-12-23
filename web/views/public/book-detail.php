@@ -74,13 +74,25 @@ $decodeList = static function (mixed $raw): array {
                 <article class="opac-card p-4 mb-4">
                     <div class="row g-4">
                         <div class="col-sm-4 col-md-3 d-flex justify-content-center justify-content-sm-start">
-                            <?php if (!empty($book['cover_url'])): ?>
+                            <?php
+                            $resolvedCoverUrl = !empty($book['cover_url'])
+                                ? (string) $book['cover_url']
+                                : (($bookId > 0 && (!empty($book['ils_biblio_id']) || !empty($book['isbn'])))
+                                    ? ($base . '/api/v1/books/' . $bookId . '/cover?size=full')
+                                    : '');
+                            ?>
+                            <?php if ($resolvedCoverUrl !== ''): ?>
                                 <img
-                                    src="<?= $e($book['cover_url']) ?>"
+                                    src="<?= $e($resolvedCoverUrl) ?>"
                                     alt="<?= $e($book['title'] ?? 'ปกหนังสือ') ?>"
                                     class="opac-book-cover-lg"
                                     loading="lazy"
+                                    onerror="this.classList.add('d-none');if(this.nextElementSibling)this.nextElementSibling.classList.remove('d-none');"
                                 >
+                                <div class="opac-book-cover-lg-placeholder d-none">
+                                    <i class="bi bi-book fs-1 mb-2"></i>
+                                    <div class="small fw-semibold"><?= $e($book['call_number'] ?? 'OPAC') ?></div>
+                                </div>
                             <?php else: ?>
                                 <div class="opac-book-cover-lg-placeholder">
                                     <i class="bi bi-book fs-1 mb-2"></i>

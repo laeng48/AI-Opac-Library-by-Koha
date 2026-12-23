@@ -15,6 +15,7 @@ web/storage/uploads/marc/*.mrc
 web/storage/uploads/marc/*.MRC
 web/storage/tmp_test_*
 web/storage/logs/*
+web/storage/covers/*
 
 # Python / AI microservice
 ai-service/.venv/
