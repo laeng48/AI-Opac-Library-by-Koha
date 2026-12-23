@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 /** @var callable(mixed): string $e */
-/** @var string $basePath */
+/** @var string $baseUrl */
 /** @var array<string, mixed> $user */
 
-$base = rtrim($basePath, '/');
+$base = rtrim($baseUrl ?? '', '/');
 ?>
 
 <section class="py-4 py-lg-5">
