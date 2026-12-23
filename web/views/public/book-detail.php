@@ -54,6 +54,8 @@ $decodeList = static function (mixed $raw): array {
         $subjects = $decodeList($book['subjects'] ?? null);
         $avgRating = (float) ($book['avg_rating'] ?? 0.0);
         $ratingCount = (int) ($book['rating_count'] ?? 0);
+        $ebookLinks = \App\Support\MarcLinkExtractor::extract($book['raw_marc_json'] ?? null);
+        $isEbook = $ebookLinks !== [];
 
         $rawMarcFormatted = '';
         $rawMarcRaw = $book['raw_marc_json'] ?? null;
@@ -89,6 +91,9 @@ $decodeList = static function (mixed $raw): array {
 
                         <div class="col-sm-8 col-md-9">
                             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                <?php if ($isEbook): ?>
+                                    <span class="badge text-bg-info"><i class="bi bi-tablet me-1"></i>E-Book / ออนไลน์</span>
+                                <?php endif; ?>
                                 <?php if (!empty($book['language'])): ?>
                                     <span class="badge text-bg-secondary"><?= $e(strtoupper((string) $book['language'])) ?></span>
                                 <?php endif; ?>
@@ -109,6 +114,16 @@ $decodeList = static function (mixed $raw): array {
 
                             <!-- Action Buttons -->
                             <div class="d-flex flex-wrap gap-2 my-3">
+                                <?php if ($isEbook): ?>
+                                    <a
+                                        href="<?= $e($ebookLinks[0]['url']) ?>"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="btn btn-success btn-sm rounded-pill px-3 fw-semibold"
+                                    >
+                                        <i class="bi bi-box-arrow-up-right me-1"></i><?= $e($ebookLinks[0]['label']) ?>
+                                    </a>
+                                <?php endif; ?>
                                 <button
                                     type="button"
                                     id="opacBookmarkBtn"
@@ -233,14 +248,40 @@ $decodeList = static function (mixed $raw): array {
 
             <!-- Right Column: Real-Time ILS Availability + Star Rating Widget -->
             <div class="col-lg-4">
-                <!-- Real-Time ILS Availability Box -->
-                <div class="opac-card p-4 mb-4" id="opacIlsAvailabilityBox" data-biblio-id="<?= $e((string) $bookId) ?>">
+                <!-- Real-Time ILS Availability & E-Book Access Box -->
+                <div class="opac-card p-4 mb-4" id="opacIlsAvailabilityBox" data-biblio-id="<?= $e((string) $bookId) ?>" data-has-ebook="<?= $isEbook ? '1' : '0' ?>">
                     <div class="d-flex align-items-center justify-content-between mb-3">
-                        <h2 class="h6 fw-bold mb-0"><i class="bi bi-building-check me-2 text-primary"></i>สถานะหนังสือบนชั้น (Real-time ILS)</h2>
+                        <h2 class="h6 fw-bold mb-0">
+                            <i class="bi <?= $isEbook ? 'bi-tablet' : 'bi-building-check' ?> me-2 text-primary"></i><?= $isEbook ? 'การเข้าถึง E-Book &amp; สถานะตัวเล่ม' : 'สถานะหนังสือบนชั้น (Real-time ILS)' ?>
+                        </h2>
                         <button type="button" id="opacRefreshIlsBtn" class="btn btn-sm btn-outline-secondary" title="ตรวจสอบสถานะใหม่">
                             <i class="bi bi-arrow-clockwise"></i>
                         </button>
                     </div>
+
+                    <?php if ($isEbook): ?>
+                        <div class="border border-info-subtle bg-info-subtle bg-opacity-25 rounded-3 p-3 mb-3">
+                            <div class="small fw-bold text-body mb-2">
+                                <i class="bi bi-link-45deg text-primary me-1"></i>ลิงก์เข้าถึง E-Book / เอกสารออนไลน์
+                            </div>
+                            <div class="d-grid gap-2">
+                                <?php foreach ($ebookLinks as $link): ?>
+                                    <a
+                                        href="<?= $e($link['url']) ?>"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="btn btn-success btn-sm fw-semibold text-start d-flex align-items-center justify-content-between gap-2"
+                                    >
+                                        <span class="text-truncate">
+                                            <i class="bi bi-box-arrow-up-right me-1"></i><?= $e($link['label']) ?>
+                                        </span>
+                                        <span class="badge bg-light text-dark opacity-75" style="font-size: 0.68rem;">MARC <?= $e($link['tag']) ?></span>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
                     <div id="opacIlsAvailabilityContent">
                         <div class="d-flex align-items-center gap-2 text-body-secondary small">
                             <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
@@ -249,7 +290,7 @@ $decodeList = static function (mixed $raw): array {
                     </div>
 
                     <?php if (!empty($book['ils_biblio_id'])): ?>
-                        <div class="mt-3 pt-3 border-top">
+                        <div id="opacHoldActionWrap" class="mt-3 pt-3 border-top">
                             <?php if ($currentUser !== null): ?>
                                 <button type="button" id="opacOpenHoldModalBtn" class="btn btn-primary btn-sm w-100 fw-semibold">
                                     <i class="bi bi-calendar-check me-1"></i>จองหนังสือเล่มนี้ (ส่งเข้า Koha)
@@ -389,13 +430,25 @@ $decodeList = static function (mixed $raw): array {
                         var adapter = api.escapeHtml(d.adapter || 'ILS');
                         var statusMsg = d.message ? api.escapeHtml(d.message) : '';
                         var cachedAt = d.cached_at ? api.escapeHtml(d.cached_at) : '';
-                        var badgeClass = avail > 0 ? 'text-bg-success' : (total > 0 ? 'text-bg-warning text-dark' : 'text-bg-secondary');
+                        var hasEbook = (ilsBox && ilsBox.getAttribute('data-has-ebook') === '1') || Boolean(d.is_ebook);
+                        var holdWrap = document.getElementById('opacHoldActionWrap');
+                        if (holdWrap) {
+                            holdWrap.classList.toggle('d-none', total === 0 && hasEbook);
+                        }
+
+                        var badgeClass = avail > 0
+                            ? 'text-bg-success'
+                            : (total > 0 ? 'text-bg-warning text-dark' : (hasEbook ? 'text-bg-info' : 'text-bg-secondary'));
                         var badgeLabel = avail > 0
                             ? 'ว่างบนชั้น ' + avail + ' / ' + total + ' เล่ม'
-                            : (total > 0 ? 'ถูกยืมทั้งหมด (0 / ' + total + ' เล่ม)' : 'ไม่พบข้อมูลตัวเล่มใน ILS');
+                            : (total > 0
+                                ? 'ถูกยืมทั้งหมด (0 / ' + total + ' เล่ม)'
+                                : (hasEbook ? 'ทรัพยากรอิเล็กทรอนิกส์ (E-Book ออนไลน์)' : 'ไม่พบข้อมูลตัวเล่มใน ILS'));
 
                         var html = '<div class="mb-2"><span class="badge ' + badgeClass + ' px-3 py-2">' + badgeLabel + '</span></div>';
-                        if (statusMsg) {
+                        if (total === 0 && hasEbook) {
+                            html += '<div class="small text-body-secondary mb-2">รายการนี้เป็นเอกสาร/หนังสืออิเล็กทรอนิกส์ (ไม่มีตัวเล่มบนชั้น) สามารถคลิกลิงก์ด้านบนเพื่อเปิดอ่านได้ทันที</div>';
+                        } else if (statusMsg) {
                             html += '<div class="small text-body-secondary mb-2">' + statusMsg + '</div>';
                         }
 

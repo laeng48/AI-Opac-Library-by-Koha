@@ -485,16 +485,17 @@
         const signal = availAbort.signal;
         const gen = ++availGeneration;
 
-        // Fetch live Koha availability for all cards on the current page that are not yet cached
+        // Fetch live Koha availability for physical cards on the current page that are not yet cached
         const queue = items
             .map(function (b) {
                 return {
                     id: Number(b.id || b.biblio_id || 0),
                     total: Number(b.total_copies || 0),
+                    isEbook: Boolean(b.is_ebook) || (Array.isArray(b.ebook_links) && b.ebook_links.length > 0),
                 };
             })
             .filter(function (entry) {
-                return entry.id > 0 && entry.total === 0;
+                return entry.id > 0 && entry.total === 0 && !entry.isEbook;
             });
 
         if (queue.length === 0) {
@@ -618,13 +619,29 @@
 
         const cachedTotal = Number(book.total_copies || 0);
         const cachedAvail = Number(book.available_copies || 0);
+        const ebookLinks = Array.isArray(book.ebook_links) ? book.ebook_links : [];
+        const isEbook = Boolean(book.is_ebook) || ebookLinks.length > 0;
+        const ebookBadgeHtml = isEbook
+            ? '<span class="badge text-bg-info"><i class="bi bi-tablet me-1"></i>E-Book / ออนไลน์</span>'
+            : '';
         const availInnerHtml =
             cachedTotal > 0
                 ? renderAvailabilityBadgeHtml(cachedAvail, cachedTotal, cachedAvail > 0 ? 'available' : 'checked_out')
-                : '<span class="badge text-bg-light border text-body-secondary">' +
-                  '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" style="width:0.65rem;height:0.65rem;"></span>' +
-                  'กำลังเช็กสถานะ…</span>';
-        const availHtml = '<span data-avail-badge="' + id + '">' + availInnerHtml + '</span>';
+                : (isEbook
+                    ? ''
+                    : '<span class="badge text-bg-light border text-body-secondary">' +
+                      '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" style="width:0.65rem;height:0.65rem;"></span>' +
+                      'กำลังเช็กสถานะ…</span>');
+        const availHtml = availInnerHtml ? '<span data-avail-badge="' + id + '">' + availInnerHtml + '</span>' : '';
+        const primaryEbookBtnHtml =
+            ebookLinks.length > 0 && ebookLinks[0] && ebookLinks[0].url
+                ? '<a href="' +
+                  api.escapeHtml(ebookLinks[0].url) +
+                  '" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">' +
+                  '<i class="bi bi-box-arrow-up-right me-1"></i>' +
+                  api.escapeHtml(ebookLinks[0].label || 'เปิดอ่าน E-Book') +
+                  '</a>'
+                : '';
 
         const ratingHtml =
             ratingCount > 0
@@ -709,6 +726,7 @@
             '<div class="flex-grow-1 min-w-0">' +
             '<div class="d-flex flex-wrap align-items-center gap-2 mb-1">' +
             matchBadgeHtml +
+            ebookBadgeHtml +
             (lang ? '<span class="badge text-bg-secondary">' + lang + '</span>' : '') +
             (pubYear ? '<span class="badge text-bg-light border text-body">' + pubYear + '</span>' : '') +
             availHtml +
@@ -732,11 +750,14 @@
             (snippet ? '<p class="small text-body-secondary mb-2">' + api.escapeHtml(snippet) + '</p>' : '') +
             subjectHtml +
             '<div class="mt-3 d-flex flex-wrap align-items-center gap-2">' +
+            primaryEbookBtnHtml +
             '<a href="' +
             api.escapeHtml(detailUrl) +
             '" class="btn btn-sm btn-outline-primary rounded-pill px-3"' +
             trackAttrs +
-            '>ดูรายละเอียด &amp; สถานะบนชั้น</a>' +
+            '>' +
+            (isEbook && cachedTotal === 0 ? 'ดูรายละเอียดบรรณานุกรม' : 'ดูรายละเอียด &amp; สถานะบนชั้น') +
+            '</a>' +
             '</div>' +
             '</div>' +
             '</div>';

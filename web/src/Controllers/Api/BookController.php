@@ -7,6 +7,7 @@ namespace App\Controllers\Api;
 use App\Core\Response;
 use App\Repositories\BiblioRepository;
 use App\Services\IlsAvailabilityService;
+use App\Support\MarcLinkExtractor;
 
 final class BookController
 {
@@ -79,6 +80,9 @@ final class BookController
         $forceRefresh = isset($query['refresh']) && in_array(strtolower((string) $query['refresh']), ['1', 'true'], true);
 
         $availability = $this->ilsAvailabilityService->getAvailability($book, $forceRefresh);
+        $ebookLinks = MarcLinkExtractor::extract($book['raw_marc_json'] ?? null);
+        $availability['is_ebook'] = $ebookLinks !== [];
+        $availability['ebook_links'] = $ebookLinks;
 
         return Response::success($availability);
     }
@@ -92,6 +96,7 @@ final class BookController
         $subjects = is_string($row['subjects'] ?? null) ? json_decode($row['subjects'], true) : ($row['subjects'] ?? []);
         $additionalAuthors = is_string($row['additional_authors'] ?? null) ? json_decode($row['additional_authors'], true) : ($row['additional_authors'] ?? []);
         $rawMarc = is_string($row['raw_marc_json'] ?? null) ? json_decode($row['raw_marc_json'], true) : null;
+        $ebookLinks = MarcLinkExtractor::extract($rawMarc ?? ($row['raw_marc_json'] ?? null));
 
         return [
             'id' => (int) $row['id'],
@@ -110,6 +115,8 @@ final class BookController
             'language' => $row['language'] ?? null,
             'cover_url' => $row['cover_url'] ?? null,
             'ils_biblio_id' => $row['ils_biblio_id'] ?? null,
+            'is_ebook' => $ebookLinks !== [],
+            'ebook_links' => $ebookLinks,
             'raw_marc' => is_array($rawMarc) ? $rawMarc : null,
             'popularity_score' => (float) ($row['popularity_score'] ?? 0.0),
             'avg_rating' => (float) ($row['avg_rating'] ?? 0.0),

@@ -57,7 +57,7 @@ final class BiblioRepository
         $placeholders = implode(', ', array_fill(0, count($uniqueIds), '?'));
         $sql = 'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
                        b.publisher, b.pub_year, b.edition, b.call_number, b.subjects, b.abstract, b.language,
-                       b.cover_url, b.ils_biblio_id, b.popularity_score, b.avg_rating, b.rating_count,
+                       b.cover_url, b.ils_biblio_id, b.raw_marc_json, b.popularity_score, b.avg_rating, b.rating_count,
                        COALESCE(c.available_copies, 0) AS available_copies,
                        COALESCE(c.total_copies, 0) AS total_copies
                 FROM biblios b
@@ -777,7 +777,7 @@ final class BiblioRepository
         $stmt = $this->pdo->prepare(
             'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
                     b.publisher, b.pub_year, b.edition, b.call_number, b.subjects, b.abstract, b.language,
-                    b.cover_url, b.ils_biblio_id, b.popularity_score, b.avg_rating, b.rating_count,
+                    b.cover_url, b.ils_biblio_id, b.raw_marc_json, b.popularity_score, b.avg_rating, b.rating_count,
                     COALESCE(c.available_copies, 0) AS available_copies,
                     COALESCE(c.total_copies, 0) AS total_copies,
                     ' . $scoreExpr . ' AS relevance_score
@@ -900,7 +900,7 @@ final class BiblioRepository
         $stmt = $this->pdo->prepare(
             'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
                     b.publisher, b.pub_year, b.edition, b.call_number, b.subjects, b.abstract, b.language,
-                    b.cover_url, b.ils_biblio_id, b.popularity_score, b.avg_rating, b.rating_count,
+                    b.cover_url, b.ils_biblio_id, b.raw_marc_json, b.popularity_score, b.avg_rating, b.rating_count,
                     COALESCE(c.available_copies, 0) AS available_copies,
                     COALESCE(c.total_copies, 0) AS total_copies,
                     b.popularity_score AS relevance_score

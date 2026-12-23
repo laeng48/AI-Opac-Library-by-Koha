@@ -7,6 +7,7 @@ namespace App\Controllers\Api;
 use App\Core\Response;
 use App\Repositories\BiblioRepository;
 use App\Services\AiClientService;
+use App\Support\MarcLinkExtractor;
 
 final class SearchController
 {
@@ -660,6 +661,7 @@ final class SearchController
         $additionalAuthors = is_string($row['additional_authors'] ?? null)
             ? json_decode($row['additional_authors'], true)
             : ($row['additional_authors'] ?? []);
+        $ebookLinks = MarcLinkExtractor::extract($row['raw_marc_json'] ?? null);
 
         return [
             'id' => (int) $row['id'],
@@ -677,6 +679,8 @@ final class SearchController
             'abstract' => $row['abstract'] ?? null,
             'language' => $row['language'] ?? null,
             'cover_url' => $row['cover_url'] ?? null,
+            'is_ebook' => $ebookLinks !== [],
+            'ebook_links' => $ebookLinks,
             'popularity_score' => (float) ($row['popularity_score'] ?? 0.0),
             'avg_rating' => (float) ($row['avg_rating'] ?? 0.0),
             'rating_count' => (int) ($row['rating_count'] ?? 0),
