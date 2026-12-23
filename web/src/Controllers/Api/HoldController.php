@@ -236,6 +236,198 @@ final class HoldController
     }
 
     /**
+     * GET /api/v1/member/checkouts
+     * Lists currently borrowed books from Koha with renewal eligibility and local OPAC book links.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function listMemberCheckouts(array $request): Response
+    {
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+        if ($user === null) {
+            return Response::unauthorized('กรุณาเข้าสู่ระบบเพื่อดูรายการหนังสือที่กำลังยืม');
+        }
+
+        $patronRes = $this->kohaHoldService->resolvePatron($user);
+        if (!$patronRes['ok'] || !is_array($patronRes['patron'])) {
+            return Response::success([
+                'patron' => null,
+                'linked' => !empty($user['koha_patron_id']),
+                'koha_cardnumber' => $user['koha_cardnumber'] ?? null,
+                'items' => [],
+                'total' => 0,
+                'overdue_count' => 0,
+                'warning' => $patronRes['error'] ?? 'ไม่พบข้อมูลสมาชิกของคุณในระบบ Koha กรุณาผูกบัญชีสมาชิกห้องสมุด',
+            ]);
+        }
+
+        $patron = $patronRes['patron'];
+        $checkoutsRes = $this->kohaHoldService->listPatronCheckouts((int) $patron['patron_id']);
+        if (!$checkoutsRes['ok']) {
+            return Response::error('KOHA_CHECKOUTS_UNAVAILABLE', $checkoutsRes['error'] ?? 'ไม่สามารถดึงรายการยืมจาก Koha ได้', 502);
+        }
+
+        // Map library_id -> display name
+        $libMap = [];
+        $libsRes = $this->kohaHoldService->listLibraries();
+        if ($libsRes['ok']) {
+            foreach ($libsRes['items'] as $lib) {
+                $libMap[$lib['library_id']] = $lib['name'];
+            }
+        }
+
+        $rawCheckouts = $checkoutsRes['items'];
+        $kohaBiblioIds = [];
+
+        // Enrich item metadata (biblio_id, barcode, call_number) and renewal allowance
+        foreach ($rawCheckouts as $idx => $c) {
+            $itemId = isset($c['item_id']) ? (int) $c['item_id'] : 0;
+            if ($itemId > 0 && (empty($c['koha_biblio_id']) || $c['barcode'] === '')) {
+                $itemRes = $this->kohaHoldService->getItemById($itemId);
+                if ($itemRes['ok'] && is_array($itemRes['item'])) {
+                    $it = $itemRes['item'];
+                    if (empty($c['koha_biblio_id']) && !empty($it['biblio_id'])) {
+                        $rawCheckouts[$idx]['koha_biblio_id'] = (int) $it['biblio_id'];
+                    }
+                    if ($c['barcode'] === '' && $it['barcode'] !== '') {
+                        $rawCheckouts[$idx]['barcode'] = $it['barcode'];
+                    }
+                    if ($c['call_number'] === '' && $it['call_number'] !== '') {
+                        $rawCheckouts[$idx]['call_number'] = $it['call_number'];
+                    }
+                }
+            }
+
+            if (!empty($rawCheckouts[$idx]['koha_biblio_id'])) {
+                $kohaBiblioIds[] = (string) $rawCheckouts[$idx]['koha_biblio_id'];
+            }
+
+            // Check renewability via Koha API (cap to first 25 checkouts for latency safety)
+            $checkoutId = (int) ($c['checkout_id'] ?? 0);
+            if ($checkoutId > 0 && $idx < 25) {
+                $allowRes = $this->kohaHoldService->getCheckoutRenewalAllowance($checkoutId);
+                $rawCheckouts[$idx]['allows_renewal'] = $allowRes['allows_renewal'];
+                $rawCheckouts[$idx]['max_renewals'] = $allowRes['max_renewals'];
+                $rawCheckouts[$idx]['renewal_block_reason'] = $allowRes['reason'] !== null
+                    ? $this->translateKohaRenewError($allowRes['reason'])
+                    : null;
+            } else {
+                $rawCheckouts[$idx]['allows_renewal'] = null;
+                $rawCheckouts[$idx]['max_renewals'] = null;
+                $rawCheckouts[$idx]['renewal_block_reason'] = null;
+            }
+        }
+
+        $localBooksByIls = $kohaBiblioIds !== []
+            ? $this->biblioRepository->findByIlsBiblioIds($kohaBiblioIds)
+            : [];
+
+        $enriched = [];
+        $overdueCount = 0;
+        foreach ($rawCheckouts as $c) {
+            $kohaBid = isset($c['koha_biblio_id']) && $c['koha_biblio_id'] !== null ? (string) $c['koha_biblio_id'] : '';
+            $local = ($kohaBid !== '' && isset($localBooksByIls[$kohaBid])) ? $localBooksByIls[$kohaBid] : null;
+            $libId = (string) ($c['library_id'] ?? '');
+            if (!empty($c['is_overdue'])) {
+                $overdueCount++;
+            }
+
+            $enriched[] = array_merge($c, [
+                'library_name' => $libMap[$libId] ?? $libId,
+                'book_id' => $local !== null ? (int) $local['id'] : null,
+                'title' => $local !== null
+                    ? (string) $local['title']
+                    : ($kohaBid !== '' ? ('รายการ Koha #' . $kohaBid) : ('ตัวเล่ม #' . (int) ($c['item_id'] ?? 0))),
+                'author' => $local !== null ? ($local['author'] ?? null) : null,
+                'call_number' => $c['call_number'] !== '' ? $c['call_number'] : ($local !== null ? ($local['call_number'] ?? '') : ''),
+                'url' => $local !== null ? ('/books/' . (int) $local['id']) : null,
+            ]);
+        }
+
+        return Response::success([
+            'patron' => [
+                'patron_id' => (int) $patron['patron_id'],
+                'cardnumber' => (string) ($patron['cardnumber'] ?? ''),
+                'userid' => (string) ($patron['userid'] ?? ''),
+                'firstname' => (string) ($patron['firstname'] ?? ''),
+                'surname' => (string) ($patron['surname'] ?? ''),
+                'library_id' => (string) ($patron['library_id'] ?? ''),
+            ],
+            'linked' => !empty($user['koha_patron_id']),
+            'koha_cardnumber' => $user['koha_cardnumber'] ?? null,
+            'items' => $enriched,
+            'total' => count($enriched),
+            'overdue_count' => $overdueCount,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/member/checkouts/{checkout_id}/renew
+     * Renews an active checkout in Koha for the authenticated patron.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function renewMemberCheckout(array $request): Response
+    {
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+        if ($user === null) {
+            return Response::unauthorized('กรุณาเข้าสู่ระบบก่อนทำการต่ออายุการยืม');
+        }
+
+        $params = is_array($request['params'] ?? null) ? $request['params'] : [];
+        $checkoutId = (int) ($params['checkout_id'] ?? 0);
+        if ($checkoutId <= 0) {
+            return Response::validationError('รหัสรายการยืมไม่ถูกต้อง');
+        }
+
+        $patronRes = $this->kohaHoldService->resolvePatron($user);
+        if (!$patronRes['ok'] || !is_array($patronRes['patron'])) {
+            return Response::error('PATRON_NOT_FOUND', 'ไม่พบข้อมูลบัญชีสมาชิกของคุณในระบบ Koha', 422);
+        }
+
+        $res = $this->kohaHoldService->renewCheckout($checkoutId, (int) $patronRes['patron']['patron_id']);
+        if (!$res['ok']) {
+            $httpCode = ($res['status_code'] >= 400 && $res['status_code'] < 500) ? $res['status_code'] : 502;
+            return Response::error(
+                'KOHA_RENEW_FAILED',
+                $this->translateKohaRenewError((string) ($res['error'] ?? 'ไม่สามารถต่ออายุการยืมใน Koha ได้')),
+                $httpCode,
+                ['koha_error' => $res['error']]
+            );
+        }
+
+        return Response::success([
+            'checkout_id' => $checkoutId,
+            'renewal' => $res['renewal'],
+            'message' => 'ต่ออายุการยืมหนังสือในระบบ Koha เรียบร้อยแล้ว',
+        ]);
+    }
+
+    private function translateKohaRenewError(string $raw): string
+    {
+        $lower = strtolower($raw);
+        if (str_contains($lower, 'too_many') || (str_contains($lower, 'max') && str_contains($lower, 'renew'))) {
+            return 'ต่ออายุครบจำนวนครั้งสูงสุดที่ห้องสมุดกำหนดแล้ว';
+        }
+        if (str_contains($lower, 'on_reserve') || str_contains($lower, 'hold')) {
+            return 'ไม่สามารถต่ออายุได้ เนื่องจากมีสมาชิกท่านอื่นจองหนังสือเล่มนี้อยู่';
+        }
+        if (str_contains($lower, 'too_soon') || str_contains($lower, 'no_renewal_before')) {
+            return 'ยังไม่ถึงช่วงเวลาที่อนุญาตให้ต่ออายุการยืมล่วงหน้า';
+        }
+        if (str_contains($lower, 'overdue')) {
+            return 'ไม่สามารถต่ออายุออนไลน์ได้ เนื่องจากหนังสือเกินกำหนดคืนแล้ว กรุณาติดต่อเคาน์เตอร์ห้องสมุด';
+        }
+        if (str_contains($lower, 'no_renewal') || str_contains($lower, 'not_renewable') || str_contains($lower, 'auto_too')) {
+            return 'ประเภททรัพยากรนี้ไม่อนุญาตให้ต่ออายุออนไลน์';
+        }
+        if (str_contains($lower, 'restricted') || str_contains($lower, 'debarred') || str_contains($lower, 'debt') || str_contains($lower, 'fine')) {
+            return 'บัญชีสมาชิกมีข้อจำกัดหรือค้างชำระค่าปรับ กรุณาติดต่อเคาน์เตอร์ห้องสมุด';
+        }
+        return $raw !== '' ? $raw : 'ไม่สามารถต่ออายุการยืมได้';
+    }
+
+    /**
      * GET /api/v1/member/koha-link
      *
      * @param array<string, mixed> $request

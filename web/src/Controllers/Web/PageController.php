@@ -187,6 +187,30 @@ final class PageController
     }
 
     /**
+     * GET /member/checkouts
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberCheckouts(array $request): Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, '/member/checkouts');
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/checkouts', [
+            'title' => 'หนังสือที่กำลังยืม & ต่ออายุ (Koha)',
+            'activeNav' => 'checkouts',
+            'user' => $user,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
      * GET /member/history
      *
      * @param array<string, mixed> $request

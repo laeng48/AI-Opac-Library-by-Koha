@@ -636,6 +636,204 @@ class KohaHoldService
     }
 
     /**
+     * List active checkouts (borrowed books) for a Koha patron:
+     * GET /api/v1/checkouts?patron_id={id}&_per_page=100
+     *
+     * @return array{ok: bool, items: list<array<string, mixed>>, error: ?string}
+     */
+    public function listPatronCheckouts(int $patronId): array
+    {
+        if (!$this->isConfigured()) {
+            return ['ok' => false, 'items' => [], 'error' => 'Koha ILS adapter is not configured.'];
+        }
+
+        $url = $this->resolveApiBase() . '/checkouts?' . http_build_query([
+            'patron_id' => $patronId,
+            '_per_page' => 100,
+        ]);
+        $res = $this->kohaRequest('GET', $url);
+        if (!$res['ok'] || !is_array($res['data'])) {
+            return ['ok' => false, 'items' => [], 'error' => $res['error'] ?? 'ไม่สามารถดึงรายการหนังสือที่กำลังยืมจาก Koha ได้'];
+        }
+
+        $items = [];
+        foreach ($res['data'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $items[] = $this->normalizeCheckout($row);
+        }
+
+        return ['ok' => true, 'items' => $items, 'error' => null];
+    }
+
+    /**
+     * Fetch a single Koha item by item_id: GET /api/v1/items/{item_id}.
+     *
+     * @return array{ok: bool, item: ?array<string, mixed>, error: ?string}
+     */
+    public function getItemById(int $itemId): array
+    {
+        if (!$this->isConfigured() || $itemId <= 0) {
+            return ['ok' => false, 'item' => null, 'error' => 'Invalid item_id'];
+        }
+
+        $res = $this->kohaRequest('GET', $this->resolveApiBase() . '/items/' . $itemId);
+        if (!$res['ok'] || !is_array($res['data'])) {
+            return ['ok' => false, 'item' => null, 'error' => $res['error'] ?? 'Item not found'];
+        }
+
+        $d = $res['data'];
+        return [
+            'ok' => true,
+            'item' => [
+                'item_id' => (int) ($d['item_id'] ?? $itemId),
+                'biblio_id' => isset($d['biblio_id']) ? (int) $d['biblio_id'] : null,
+                'barcode' => (string) ($d['external_id'] ?? $d['barcode'] ?? ''),
+                'call_number' => (string) ($d['callnumber'] ?? $d['call_number'] ?? ''),
+                'home_library_id' => (string) ($d['home_library_id'] ?? ''),
+                'holding_library_id' => (string) ($d['holding_library_id'] ?? ''),
+                'item_type_id' => (string) ($d['item_type_id'] ?? ''),
+            ],
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Check whether a checkout is eligible for online renewal:
+     * GET /api/v1/checkouts/{checkout_id}/allows_renewal
+     *
+     * @return array{ok: bool, allows_renewal: ?bool, max_renewals: ?int, current_renewals: ?int, reason: ?string}
+     */
+    public function getCheckoutRenewalAllowance(int $checkoutId): array
+    {
+        if (!$this->isConfigured() || $checkoutId <= 0) {
+            return ['ok' => false, 'allows_renewal' => null, 'max_renewals' => null, 'current_renewals' => null, 'reason' => null];
+        }
+
+        $res = $this->kohaRequest('GET', $this->resolveApiBase() . '/checkouts/' . $checkoutId . '/allows_renewal');
+        if (!$res['ok'] || !is_array($res['data'])) {
+            return ['ok' => false, 'allows_renewal' => null, 'max_renewals' => null, 'current_renewals' => null, 'reason' => null];
+        }
+
+        $d = $res['data'];
+        return [
+            'ok' => true,
+            'allows_renewal' => isset($d['allows_renewal']) ? (bool) $d['allows_renewal'] : null,
+            'max_renewals' => isset($d['max_renewals']) && is_numeric($d['max_renewals']) ? (int) $d['max_renewals'] : null,
+            'current_renewals' => isset($d['current_renewals']) && is_numeric($d['current_renewals']) ? (int) $d['current_renewals'] : null,
+            'reason' => isset($d['error']) && is_string($d['error']) && trim($d['error']) !== '' ? trim($d['error']) : null,
+        ];
+    }
+
+    /**
+     * Renew an active checkout in Koha after verifying ownership by patron_id (prevents IDOR):
+     * POST /api/v1/checkouts/{checkout_id}/renewal
+     *
+     * @return array{ok: bool, status_code: int, renewal: ?array<string, mixed>, error: ?string}
+     */
+    public function renewCheckout(int $checkoutId, int $patronId): array
+    {
+        if (!$this->isConfigured()) {
+            return ['ok' => false, 'status_code' => 503, 'renewal' => null, 'error' => 'Koha ILS adapter is not configured.'];
+        }
+        if ($checkoutId <= 0 || $patronId <= 0) {
+            return ['ok' => false, 'status_code' => 400, 'renewal' => null, 'error' => 'รหัสรายการยืมไม่ถูกต้อง'];
+        }
+
+        // Verify checkout belongs to this patron before renewing (IDOR protection)
+        $listRes = $this->listPatronCheckouts($patronId);
+        if (!$listRes['ok']) {
+            return ['ok' => false, 'status_code' => 502, 'renewal' => null, 'error' => $listRes['error'] ?? 'ไม่สามารถตรวจสอบสิทธิ์รายการยืมได้'];
+        }
+
+        $owned = false;
+        foreach ($listRes['items'] as $c) {
+            if ((int) ($c['checkout_id'] ?? 0) === $checkoutId) {
+                $owned = true;
+                break;
+            }
+        }
+        if (!$owned) {
+            return ['ok' => false, 'status_code' => 404, 'renewal' => null, 'error' => 'ไม่พบรายการยืมนี้ในบัญชีของคุณ'];
+        }
+
+        $res = $this->kohaRequest('POST', $this->resolveApiBase() . '/checkouts/' . $checkoutId . '/renewal', []);
+        if (!$res['ok']) {
+            return [
+                'ok' => false,
+                'status_code' => $res['status_code'] ?: 502,
+                'renewal' => null,
+                'error' => $res['error'] ?? 'ไม่สามารถต่ออายุการยืมใน Koha ได้',
+            ];
+        }
+
+        $data = is_array($res['data']) ? $res['data'] : [];
+        return [
+            'ok' => true,
+            'status_code' => $res['status_code'] ?: 200,
+            'renewal' => [
+                'checkout_id' => (int) ($data['checkout_id'] ?? $checkoutId),
+                'due_date' => $data['due_date'] ?? $data['date_due'] ?? null,
+                'renewals_count' => isset($data['renewals_count'])
+                    ? (int) $data['renewals_count']
+                    : (isset($data['renewals']) ? (int) $data['renewals'] : null),
+                'timestamp' => $data['timestamp'] ?? $data['last_renewed_date'] ?? null,
+            ],
+            'error' => null,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $raw
+     * @return array<string, mixed>
+     */
+    private function normalizeCheckout(array $raw): array
+    {
+        $dueDateRaw = isset($raw['due_date']) && is_string($raw['due_date'])
+            ? trim($raw['due_date'])
+            : (isset($raw['date_due']) && is_string($raw['date_due']) ? trim($raw['date_due']) : null);
+
+        $isOverdue = false;
+        $daysUntilDue = null;
+        if ($dueDateRaw !== null && $dueDateRaw !== '') {
+            $dueTs = strtotime($dueDateRaw);
+            if ($dueTs !== false) {
+                $diffSeconds = $dueTs - time();
+                $isOverdue = $diffSeconds < 0;
+                $daysUntilDue = (int) floor($diffSeconds / 86400);
+            }
+        }
+
+        $itemObj = is_array($raw['item'] ?? null) ? $raw['item'] : null;
+        $kohaBiblioId = isset($raw['biblio_id'])
+            ? (int) $raw['biblio_id']
+            : (isset($itemObj['biblio_id']) ? (int) $itemObj['biblio_id'] : null);
+
+        return [
+            'checkout_id' => (int) ($raw['checkout_id'] ?? 0),
+            'patron_id' => (int) ($raw['patron_id'] ?? 0),
+            'item_id' => isset($raw['item_id']) && $raw['item_id'] !== null ? (int) $raw['item_id'] : null,
+            'koha_biblio_id' => $kohaBiblioId,
+            'barcode' => is_array($itemObj) ? (string) ($itemObj['external_id'] ?? $itemObj['barcode'] ?? '') : '',
+            'call_number' => is_array($itemObj) ? (string) ($itemObj['callnumber'] ?? $itemObj['call_number'] ?? '') : '',
+            'library_id' => (string) ($raw['library_id'] ?? ''),
+            'checkout_date' => $raw['checkout_date'] ?? $raw['issuedate'] ?? null,
+            'due_date' => $dueDateRaw,
+            'last_renewed_date' => $raw['last_renewed_date'] ?? null,
+            'renewals_count' => isset($raw['renewals_count'])
+                ? (int) $raw['renewals_count']
+                : (int) ($raw['renewals'] ?? 0),
+            'unseen_renewals' => (int) ($raw['unseen_renewals'] ?? 0),
+            'auto_renew' => (bool) ($raw['auto_renew'] ?? false),
+            'auto_renew_error' => $raw['auto_renew_error'] ?? null,
+            'onsite_checkout' => (bool) ($raw['onsite_checkout'] ?? false),
+            'is_overdue' => $isOverdue,
+            'days_until_due' => $daysUntilDue,
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $raw
      * @return array<string, mixed>
      */

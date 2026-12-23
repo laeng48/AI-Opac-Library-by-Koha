@@ -112,6 +112,11 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                             </a>
                         </li>
                         <li class="nav-item">
+                            <a class="nav-link opac-nav-link <?= $active === 'checkouts' ? 'active' : '' ?>" href="<?= $e($base . '/member/checkouts') ?>">
+                                <i class="bi bi-journal-bookmark-fill"></i><span>กำลังยืม</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
                             <a class="nav-link opac-nav-link <?= $active === 'bookmarks' ? 'active' : '' ?>" href="<?= $e($base . '/member/bookmarks') ?>">
                                 <i class="bi bi-bookmark-heart"></i><span>ที่บันทึก</span>
                             </a>
@@ -197,6 +202,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                                     <?php endif; ?>
                                 </li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/dashboard') ?>"><i class="bi bi-grid me-2"></i>พอร์ทัลสมาชิก</a></li>
+                                <li><a class="dropdown-item" href="<?= $e($base . '/member/checkouts') ?>"><i class="bi bi-journal-bookmark-fill me-2"></i>หนังสือที่กำลังยืม &amp; Renew</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/holds') ?>"><i class="bi bi-calendar-check me-2"></i>รายการจองของฉัน (Koha)</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/bookmarks') ?>"><i class="bi bi-bookmark-heart me-2"></i>หนังสือที่บันทึก</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/interests') ?>"><i class="bi bi-tags me-2"></i>หัวข้อที่สนใจ</a></li>

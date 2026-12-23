@@ -41,10 +41,23 @@ $faculty = (string) ($user['faculty'] ?? '');
     <!-- Quick Summary Cards -->
     <div class="row g-3 mb-4">
         <div class="col-sm-6 col-lg-3">
+            <a href="<?= $e($base . '/member/checkouts') ?>" class="opac-card opac-book-card p-3 d-block text-decoration-none text-body h-100">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <span class="small text-body-secondary fw-semibold">หนังสือที่กำลังยืม</span>
+                    <i class="bi bi-journal-bookmark-fill text-primary fs-5"></i>
+                </div>
+                <div class="d-flex align-items-baseline gap-2">
+                    <div id="statCheckoutsCount" class="h3 fw-bold mb-0">-</div>
+                    <span id="statOverdueBadge" class="badge text-bg-danger d-none">เกินกำหนด 0</span>
+                </div>
+                <div class="small text-body-secondary mt-1">ดูวันกำหนดคืน &amp; ต่ออายุ (Renew)</div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-lg-3">
             <a href="<?= $e($base . '/member/bookmarks') ?>" class="opac-card opac-book-card p-3 d-block text-decoration-none text-body h-100">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="small text-body-secondary fw-semibold">หนังสือที่บันทึก</span>
-                    <i class="bi bi-bookmark-heart-fill text-primary fs-5"></i>
+                    <i class="bi bi-bookmark-heart-fill text-danger fs-5"></i>
                 </div>
                 <div id="statBookmarksCount" class="h3 fw-bold mb-0">-</div>
                 <div class="small text-body-secondary mt-1">จัดการรายการโปรด</div>
@@ -61,26 +74,42 @@ $faculty = (string) ($user['faculty'] ?? '');
             </a>
         </div>
         <div class="col-sm-6 col-lg-3">
-            <div class="opac-card p-3 h-100">
+            <a href="<?= $e($base . '/member/holds') ?>" class="opac-card opac-book-card p-3 d-block text-decoration-none text-body h-100">
                 <div class="d-flex align-items-center justify-content-between mb-2">
-                    <span class="small text-body-secondary fw-semibold">แจ้งเตือนที่ยังไม่อ่าน</span>
+                    <span class="small text-body-secondary fw-semibold">แจ้งเตือน / รายการจอง</span>
                     <i class="bi bi-bell-fill text-warning fs-5"></i>
                 </div>
                 <div id="statUnreadNotifs" class="h3 fw-bold mb-0">-</div>
-                <div class="small text-body-secondary mt-1">ดูได้ที่ไอคอนกระดิ่งด้านบน</div>
-            </div>
-        </div>
-        <div class="col-sm-6 col-lg-3">
-            <a href="<?= $e($base . '/member/history') ?>" class="opac-card opac-book-card p-3 d-block text-decoration-none text-body h-100">
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                    <span class="small text-body-secondary fw-semibold">ประวัติการสืบค้น</span>
-                    <i class="bi bi-clock-history text-info fs-5"></i>
-                </div>
-                <div class="h5 fw-bold mb-0 mt-1">PDPA Control</div>
-                <div class="small text-body-secondary mt-1">ค้นหาซ้ำหรือลบประวัติได้เอง</div>
+                <div class="small text-body-secondary mt-1">ดูรายการจอง Koha &amp; แจ้งเตือน</div>
             </a>
         </div>
     </div>
+
+    <!-- Currently Borrowed Books (Koha Checkouts & Quick Renew) -->
+    <section class="mb-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h2 class="h5 fw-bold mb-0">
+                    <i class="bi bi-journal-bookmark-fill text-primary me-2"></i>หนังสือที่กำลังยืมอยู่ (Koha)
+                </h2>
+                <div id="opacDashCheckoutsNote" class="small text-body-secondary">กำลังตรวจสอบรายการยืมจากระบบ Koha...</div>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" id="opacDashRefreshCheckoutsBtn" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                    <i class="bi bi-arrow-clockwise me-1"></i>รีเฟรช
+                </button>
+                <a href="<?= $e($base . '/member/checkouts') ?>" class="btn btn-outline-primary btn-sm rounded-pill px-3">
+                    จัดการทั้งหมด <i class="bi bi-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+        <div id="opacDashCheckoutsWrap" class="opac-card p-3">
+            <div class="d-flex align-items-center gap-2 text-body-secondary small py-2">
+                <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                <span>กำลังโหลดรายการหนังสือที่กำลังยืม...</span>
+            </div>
+        </div>
+    </section>
 
     <!-- AI For You Recommendations Section -->
     <section>
@@ -149,6 +178,137 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         } catch (_) {}
     }
+
+    var dashCheckoutsWrap = document.getElementById('opacDashCheckoutsWrap');
+    var dashCheckoutsNote = document.getElementById('opacDashCheckoutsNote');
+    var dashRefreshCheckoutsBtn = document.getElementById('opacDashRefreshCheckoutsBtn');
+
+    function fmtDueDate(val) {
+        return val ? String(val).replace('T', ' ').slice(0, 16) : '-';
+    }
+
+    async function quickRenewCheckout(checkoutId, title, btnEl) {
+        var ok = true;
+        if (window.Swal) {
+            var r = await window.Swal.fire({
+                icon: 'question',
+                title: 'ยืนยันต่ออายุการยืม (Renew)?',
+                text: 'ต้องการต่ออายุหนังสือ "' + title + '" ผ่านระบบ Koha หรือไม่?',
+                showCancelButton: true,
+                confirmButtonText: 'ยืนยันต่ออายุ',
+                cancelButtonText: 'ยกเลิก'
+            });
+            ok = Boolean(r.isConfirmed);
+        }
+        if (!ok) return;
+
+        var origHtml = btnEl ? btnEl.innerHTML : '';
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>กำลังต่ออายุ...';
+        }
+        try {
+            var res = await api.post('/api/v1/member/checkouts/' + encodeURIComponent(String(checkoutId)) + '/renew', {}, { silent: true });
+            var newDue = res && res.data && res.data.renewal && res.data.renewal.due_date ? fmtDueDate(res.data.renewal.due_date) : '';
+            api.toast('ต่ออายุการยืมเรียบร้อยแล้ว' + (newDue ? ' (กำหนดคืนใหม่: ' + newDue + ')' : ''), 'success');
+            loadDashboardCheckouts();
+        } catch (err) {
+            api.toast((err && err.message) || 'ไม่สามารถต่ออายุการยืมได้', 'error');
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.innerHTML = origHtml;
+            }
+        }
+    }
+
+    async function loadDashboardCheckouts() {
+        if (!dashCheckoutsWrap) return;
+        try {
+            var res = await api.get('/api/v1/member/checkouts', null, { silent: true });
+            var d = res.data || {};
+            var items = Array.isArray(d.items) ? d.items : [];
+            var overdueCount = Number(d.overdue_count || 0);
+
+            var statEl = document.getElementById('statCheckoutsCount');
+            var overdueEl = document.getElementById('statOverdueBadge');
+            if (statEl) statEl.textContent = String(items.length);
+            if (overdueEl) {
+                if (overdueCount > 0) {
+                    overdueEl.textContent = 'เกินกำหนด ' + overdueCount;
+                    overdueEl.classList.remove('d-none');
+                } else {
+                    overdueEl.classList.add('d-none');
+                }
+            }
+
+            if (!d.patron) {
+                if (dashCheckoutsNote) dashCheckoutsNote.textContent = 'ยังไม่ได้เชื่อมโยงบัญชีสมาชิก Koha';
+                dashCheckoutsWrap.innerHTML =
+                    '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small">' +
+                    '<span class="text-body-secondary"><i class="bi bi-link-45deg text-primary me-1"></i>' + api.escapeHtml(d.warning || 'กรุณาผูกบัญชีสมาชิกห้องสมุด (Koha) เพื่อดูรายการที่กำลังยืมและต่ออายุ') + '</span>' +
+                    '<a href="' + api.escapeHtml(api.url('/member/checkouts')) + '" class="btn btn-primary btn-sm rounded-pill px-3">ผูกบัญชี Koha</a>' +
+                    '</div>';
+                return;
+            }
+
+            if (dashCheckoutsNote) {
+                dashCheckoutsNote.textContent = items.length > 0
+                    ? ('กำลังยืมอยู่ ' + items.length + ' เล่ม' + (overdueCount > 0 ? ' (เกินกำหนดคืน ' + overdueCount + ' เล่ม)' : ''))
+                    : 'ไม่มีหนังสือที่กำลังยืมอยู่ในขณะนี้';
+            }
+
+            if (items.length === 0) {
+                dashCheckoutsWrap.innerHTML =
+                    '<div class="small text-body-secondary py-1"><i class="bi bi-check-circle text-success me-1"></i>คุณไม่มีรายการหนังสือที่กำลังยืมอยู่ในขณะนี้</div>';
+                return;
+            }
+
+            var html = '<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0 small">' +
+                '<thead><tr><th>ชื่อเรื่อง</th><th>กำหนดคืน</th><th>ต่ออายุแล้ว</th><th class="text-end">จัดการ</th></tr></thead><tbody>';
+
+            items.slice(0, 8).forEach(function (it) {
+                var cid = Number(it.checkout_id || 0);
+                var titleText = String(it.title || 'ไม่ระบุชื่อเรื่อง');
+                var titleHtml = it.url
+                    ? '<a href="' + api.escapeHtml(api.url(it.url)) + '" class="fw-semibold text-decoration-none">' + api.escapeHtml(titleText) + '</a>'
+                    : '<span class="fw-semibold">' + api.escapeHtml(titleText) + '</span>';
+                var renewTxt = Number(it.renewals_count || 0) + (it.max_renewals !== null && it.max_renewals !== undefined ? (' / ' + Number(it.max_renewals)) : '') + ' ครั้ง';
+                var dueCls = it.is_overdue ? 'text-danger fw-bold' : 'fw-semibold';
+                var dueExtra = it.is_overdue ? ' <span class="badge text-bg-danger ms-1">เกินกำหนด</span>' : '';
+
+                var btnHtml = it.allows_renewal === false
+                    ? '<button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-2" disabled title="' + api.escapeHtml(it.renewal_block_reason || 'ต่ออายุไม่ได้') + '">ต่ออายุไม่ได้</button>'
+                    : '<button type="button" class="btn btn-primary btn-sm rounded-pill px-3 opac-dash-renew-btn" data-checkout-id="' + cid + '" data-title="' + api.escapeHtml(titleText) + '"><i class="bi bi-arrow-repeat me-1"></i>Renew</button>';
+
+                html += '<tr>' +
+                    '<td>' + titleHtml + (it.call_number ? ' <code class="ms-1">' + api.escapeHtml(it.call_number) + '</code>' : '') + '</td>' +
+                    '<td class="text-nowrap ' + dueCls + '">' + api.escapeHtml(fmtDueDate(it.due_date)) + dueExtra + '</td>' +
+                    '<td class="text-nowrap">' + api.escapeHtml(renewTxt) + '</td>' +
+                    '<td class="text-end text-nowrap">' + btnHtml + '</td>' +
+                    '</tr>';
+            });
+            html += '</tbody></table></div>';
+            dashCheckoutsWrap.innerHTML = html;
+
+            dashCheckoutsWrap.querySelectorAll('.opac-dash-renew-btn').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var cid = Number(btn.getAttribute('data-checkout-id') || 0);
+                    var title = btn.getAttribute('data-title') || '';
+                    if (cid > 0) quickRenewCheckout(cid, title, btn);
+                });
+            });
+        } catch (err) {
+            if (dashCheckoutsNote) dashCheckoutsNote.textContent = 'ไม่สามารถเชื่อมต่อ Koha ได้ชั่วคราว';
+            dashCheckoutsWrap.innerHTML =
+                '<div class="small text-body-secondary"><i class="bi bi-info-circle me-1"></i>' +
+                api.escapeHtml((err && err.message) || 'ไม่สามารถดึงรายการยืมจาก Koha ได้ในขณะนี้') + '</div>';
+        }
+    }
+
+    if (dashRefreshCheckoutsBtn) {
+        dashRefreshCheckoutsBtn.addEventListener('click', loadDashboardCheckouts);
+    }
+    loadDashboardCheckouts();
 
     async function loadRecommendations() {
         if (!grid || !skeleton) return;

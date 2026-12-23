@@ -111,6 +111,7 @@ if (class_exists(PageController::class)) {
         $router->get('/member/interests', [$pageController, 'memberInterests'], [$authMiddleware->optional()]);
         $router->get('/member/bookmarks', [$pageController, 'memberBookmarks'], [$authMiddleware->optional()]);
         $router->get('/member/holds', [$pageController, 'memberHolds'], [$authMiddleware->optional()]);
+        $router->get('/member/checkouts', [$pageController, 'memberCheckouts'], [$authMiddleware->optional()]);
     }
 
     if (method_exists($pageController, 'adminDashboard')) {
@@ -175,6 +176,14 @@ $router->get('/api/v1/member/holds', [$holdController, 'listMemberHolds'], [
     $authMiddleware->requireAuth(),
 ]);
 $router->delete('/api/v1/member/holds/{hold_id}', [$holdController, 'cancelMemberHold'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/checkouts', [$holdController, 'listMemberCheckouts'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/member/checkouts/{checkout_id}/renew', [$holdController, 'renewMemberCheckout'], [
+    $feedbackRateLimit->handle(),
     $csrf->middleware(),
     $authMiddleware->requireAuth(),
 ]);
