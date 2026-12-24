@@ -597,6 +597,201 @@ a:hover {
     font-size: 0.88rem;
 }
 
+/* Phase 1 Academic Tools: Advanced Search, Citations, Virtual Shelf Browser */
+.opac-adv-panel {
+    background-color: var(--opac-surface);
+    color: var(--opac-text);
+    border: 1px solid var(--opac-border);
+    border-radius: var(--opac-radius-lg);
+    box-shadow: var(--opac-shadow-md);
+}
+
+.opac-citation-box {
+    background-color: var(--opac-surface-subtle);
+    color: var(--opac-text);
+    border: 1px solid var(--opac-border);
+    border-radius: var(--opac-radius-md);
+    padding: 0.9rem 1rem;
+    font-size: 0.92rem;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.opac-shelf-strip {
+    display: flex;
+    gap: 0.85rem;
+    overflow-x: auto;
+    padding: 0.5rem 0.25rem 0.85rem;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+}
+
+.opac-shelf-item {
+    flex: 0 0 156px;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--opac-surface);
+    border: 1px solid var(--opac-border);
+    border-radius: var(--opac-radius-md);
+    padding: 0.7rem;
+    color: var(--opac-text);
+    text-decoration: none;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.opac-shelf-item:hover {
+    transform: translateY(-2px);
+    border-color: var(--opac-primary);
+    box-shadow: var(--opac-shadow-sm);
+    text-decoration: none;
+    color: var(--opac-text);
+}
+
+.opac-shelf-item-current {
+    border: 2px solid var(--opac-primary);
+    background-color: var(--opac-primary-soft);
+    box-shadow: var(--opac-shadow-md);
+}
+
+.opac-shelf-cover {
+    width: 100%;
+    height: 112px;
+    object-fit: cover;
+    border-radius: 0.45rem;
+    background-color: var(--opac-surface-subtle);
+    border: 1px solid var(--opac-border);
+    margin-bottom: 0.55rem;
+}
+
+.opac-shelf-cover-placeholder {
+    width: 100%;
+    height: 112px;
+    border-radius: 0.45rem;
+    background: linear-gradient(145deg, var(--opac-primary-soft), var(--opac-accent-soft));
+    border: 1px solid var(--opac-border);
+    color: var(--opac-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem;
+    text-align: center;
+    margin-bottom: 0.55rem;
+}
+
+.opac-shelf-title {
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-bottom: 0.25rem;
+}
+
+.opac-cart-drawer {
+    width: min(440px, 100vw) !important;
+    background-color: var(--opac-surface);
+    color: var(--opac-text);
+}
+
+/* Phase 3: Discovery Hub, Shelf Map SVG, Tags & Reviews */
+.opac-news-card {
+    background-color: var(--opac-surface);
+    border: 1px solid var(--opac-border);
+    border-radius: var(--opac-radius-md);
+    padding: 0.9rem 1rem;
+    height: 100%;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.opac-news-card:hover {
+    border-color: var(--opac-primary);
+    box-shadow: var(--opac-shadow-sm);
+}
+
+.opac-news-card-pinned {
+    border-left: 3px solid var(--opac-primary);
+}
+
+.opac-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.65rem;
+    border-radius: 999px;
+    background-color: var(--opac-surface-subtle);
+    border: 1px solid var(--opac-border);
+    font-size: 0.82rem;
+    color: var(--opac-text);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.opac-tag-chip:hover {
+    border-color: var(--opac-primary);
+    background-color: var(--opac-primary-soft);
+}
+
+.opac-tag-chip a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.opac-tag-remove-btn {
+    border: 0;
+    background: transparent;
+    color: var(--opac-text-muted);
+    padding: 0 0.15rem;
+    line-height: 1;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.opac-tag-remove-btn:hover {
+    color: #dc2626;
+}
+
+.opac-shelf-map-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: var(--opac-radius-md);
+    background-color: var(--opac-surface-subtle);
+    border: 1px solid var(--opac-border);
+}
+
+@keyframes opacPulseRing {
+    0% {
+        r: 7;
+        opacity: 0.85;
+    }
+    70% {
+        r: 18;
+        opacity: 0;
+    }
+    100% {
+        r: 18;
+        opacity: 0;
+    }
+}
+
+.opac-map-pulse-ring {
+    animation: opacPulseRing 1.8s ease-out infinite;
+    transform-origin: center;
+}
+
+.opac-review-item {
+    border-bottom: 1px solid var(--opac-border);
+    padding: 0.85rem 0;
+}
+
+.opac-review-item:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
 /* Mobile-First Responsive Tweaks */
 @media (max-width: 767.98px) {
     .opac-hero {

@@ -110,6 +110,9 @@ $testClasses = [
     \Tests\Phase3MemberFeedbackTest::class,
     \Tests\Phase4AdminAnalyticsTest::class,
     \Tests\KohaHoldTest::class,
+    \Tests\Phase5AcademicToolsTest::class,
+    \Tests\Phase6KohaSyncTest::class,
+    \Tests\Phase7UxEngagementTest::class,
 ];
 
 $totalTests = 0;

@@ -7,6 +7,7 @@ namespace App\Controllers\Web;
 use App\Core\Csrf;
 use App\Core\Response;
 use App\Repositories\BiblioRepository;
+use App\Support\I18n;
 use RuntimeException;
 
 final class PageController
@@ -43,6 +44,7 @@ final class PageController
             'title' => 'สืบค้นหนังสือและทรัพยากรสารสนเทศ',
             'activeNav' => 'home',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'extraScripts' => ['/assets/js/search.js'],
             'initialQuery' => [
                 'q' => is_string($query['q'] ?? null) ? trim($query['q']) : '',
@@ -51,6 +53,14 @@ final class PageController
                 'lang' => is_string($query['lang'] ?? null) ? trim($query['lang']) : '',
                 'subject' => is_string($query['subject'] ?? null) ? trim($query['subject']) : '',
                 'available_only' => ($query['available_only'] ?? '') === '1' || ($query['available_only'] ?? '') === 'true',
+                'item_type' => is_string($query['item_type'] ?? null) ? trim($query['item_type']) : '',
+                'branch' => is_string($query['branch'] ?? null) ? trim($query['branch']) : '',
+                'location' => is_string($query['location'] ?? null) ? trim($query['location']) : '',
+                'sort' => is_string($query['sort'] ?? null) ? trim($query['sort']) : 'relevance',
+                'adv_field' => is_string($query['adv_field'] ?? null) ? trim($query['adv_field']) : 'all',
+                'adv_op' => is_string($query['adv_op'] ?? null) ? trim($query['adv_op']) : 'AND',
+                'adv_q2' => is_string($query['adv_q2'] ?? null) ? trim($query['adv_q2']) : '',
+                'adv_field2' => is_string($query['adv_field2'] ?? null) ? trim($query['adv_field2']) : 'all',
             ],
             'totalCatalogCount' => $totalCatalogCount,
         ]);
@@ -100,6 +110,7 @@ final class PageController
             'title' => $pageTitle,
             'activeNav' => 'book',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'book' => $book,
             'similarBooks' => $similarBooks,
             'extraScripts' => [],
@@ -131,6 +142,7 @@ final class PageController
             'title' => 'เข้าสู่ระบบมหาวิทยาลัย',
             'activeNav' => 'login',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'redirectTo' => $redirectTo,
             'extraScripts' => [],
         ]);
@@ -156,6 +168,7 @@ final class PageController
             'title' => 'พอร์ทัลสมาชิก & AI แนะนำสำหรับคุณ',
             'activeNav' => 'member',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'extraScripts' => [],
         ]);
 
@@ -180,6 +193,7 @@ final class PageController
             'title' => 'รายการจองหนังสือของฉัน (Koha)',
             'activeNav' => 'holds',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'extraScripts' => [],
         ]);
 
@@ -204,6 +218,7 @@ final class PageController
             'title' => 'หนังสือที่กำลังยืม & ต่ออายุ (Koha)',
             'activeNav' => 'checkouts',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'extraScripts' => [],
         ]);
 
@@ -228,6 +243,7 @@ final class PageController
             'title' => 'ประวัติการสืบค้น (PDPA Self-Service)',
             'activeNav' => 'history',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'extraStyles' => [
                 'https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css',
             ],
@@ -260,6 +276,7 @@ final class PageController
             'title' => 'จัดการหัวข้อที่สนใจ & แจ้งเตือนหนังสือใหม่',
             'activeNav' => 'interests',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'extraScripts' => [],
         ]);
 
@@ -284,6 +301,96 @@ final class PageController
             'title' => 'รายการหนังสือที่บันทึกไว้',
             'activeNav' => 'bookmarks',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /member/lists
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberLists(array $request): Response
+    {
+        $redirect = $this->requireMemberOrRedirect($request, '/member/lists');
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/lists', [
+            'title' => 'รายการหนังสือของฉัน (Reading Lists)',
+            'activeNav' => 'lists',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /lists/{token}
+     *
+     * @param array<string, mixed> $request
+     */
+    public function sharedList(array $request): Response
+    {
+        /** @var array<string, mixed> $params */
+        $params = is_array($request['params'] ?? null) ? $request['params'] : [];
+        $token = is_string($params['token'] ?? null) ? trim($params['token']) : '';
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $html = $this->renderPage('public/shared-list', [
+            'title' => 'รายการหนังสือที่แชร์ (Shared Reading List)',
+            'activeNav' => 'lists',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'shareToken' => $token,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /course-reserves
+     *
+     * @param array<string, mixed> $request
+     */
+    public function courseReserves(array $request): Response
+    {
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $html = $this->renderPage('public/course-reserves', [
+            'title' => 'หนังสือสำรองรายวิชา (Course Reserves)',
+            'activeNav' => 'course-reserves',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /serials
+     *
+     * @param array<string, mixed> $request
+     */
+    public function serials(array $request): Response
+    {
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $html = $this->renderPage('public/serials', [
+            'title' => 'วารสารและสิ่งพิมพ์ต่อเนื่อง (Serials & Periodicals)',
+            'activeNav' => 'serials',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
             'extraScripts' => [],
         ]);
 
@@ -308,6 +415,7 @@ final class PageController
             'title' => 'Admin Analytics Dashboard',
             'activeAdminNav' => 'dashboard',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
         ]);
 
         return Response::html($html, 200);
@@ -331,6 +439,31 @@ final class PageController
             'title' => 'นำเข้าไฟล์ MARC 21 (.mrc)',
             'activeAdminNav' => 'marc-import',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin/koha-sync
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminKohaSync(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/koha-sync');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/koha-sync', [
+            'title' => 'Koha Auto-Sync (ซิงก์ข้อมูลอัตโนมัติ)',
+            'activeAdminNav' => 'koha-sync',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
         ]);
 
         return Response::html($html, 200);
@@ -354,6 +487,7 @@ final class PageController
             'title' => 'AI Model Training & Re-ranker',
             'activeAdminNav' => 'ai-training',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
         ]);
 
         return Response::html($html, 200);
@@ -377,6 +511,7 @@ final class PageController
             'title' => 'รายงานคำค้นหาไม่พบ (Zero-Result Queries)',
             'activeAdminNav' => 'zero-results',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
         ]);
 
         return Response::html($html, 200);
@@ -400,6 +535,7 @@ final class PageController
             'title' => 'System & AI Models',
             'activeAdminNav' => 'system',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
         ]);
 
         return Response::html($html, 200);
@@ -423,6 +559,31 @@ final class PageController
             'title' => 'จัดการสิทธิ์ผู้ใช้งาน (Users & RBAC)',
             'activeAdminNav' => 'users',
             'user' => $user,
+            'locale' => $this->resolveLocale($request),
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin/community
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminCommunity(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/community');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/community', [
+            'title' => 'จัดการข่าวสารห้องสมุดและรีวิวชุมชน (Community & News)',
+            'activeAdminNav' => 'community',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
         ]);
 
         return Response::html($html, 200);
@@ -444,6 +605,12 @@ final class PageController
 
         $e = static fn (mixed $value): string => self::e($value);
         $baseUrl = $data['baseUrl'] ?? $this->resolveBaseUrl();
+        $locale = is_string($data['locale'] ?? null)
+            ? (I18n::normalizeLocale($data['locale']) ?? I18n::DEFAULT_LOCALE)
+            : I18n::detectLocale();
+        $t = is_callable($data['t'] ?? null)
+            ? $data['t']
+            : static fn (string $k): string => I18n::t($k, $locale);
 
         extract($data, EXTR_SKIP);
 
@@ -518,12 +685,16 @@ final class PageController
                 . '<i class="bi bi-arrow-left me-1"></i>กลับไปหน้าสืบค้นหนังสือ</a>'
                 . '</div></div>';
 
+            $locale = $this->resolveLocale($request);
+            $t = static fn (string $k): string => I18n::t($k, $locale);
             $html = $this->render('layouts/main', [
                 'title' => '403 Forbidden',
                 'content' => $forbiddenContent,
                 'csrfToken' => $csrfToken,
                 'baseUrl' => $baseUrl,
                 'user' => $user,
+                'locale' => $locale,
+                't' => $t,
                 'activeNav' => '',
                 'extraStyles' => [],
                 'extraExternalScripts' => [],
@@ -545,10 +716,16 @@ final class PageController
     {
         $baseUrl = $this->resolveBaseUrl();
         $csrfToken = $this->csrf->generateToken();
+        $locale = is_string($data['locale'] ?? null)
+            ? (I18n::normalizeLocale($data['locale']) ?? I18n::DEFAULT_LOCALE)
+            : I18n::detectLocale();
+        $t = static fn (string $k): string => I18n::t($k, $locale);
 
         $viewData = array_merge($data, [
             'baseUrl' => $baseUrl,
             'csrfToken' => $csrfToken,
+            'locale' => $locale,
+            't' => $t,
         ]);
 
         $content = $this->render($view, $viewData);
@@ -559,6 +736,8 @@ final class PageController
             'csrfToken' => $csrfToken,
             'baseUrl' => $baseUrl,
             'user' => $data['user'] ?? null,
+            'locale' => $locale,
+            't' => $t,
             'activeAdminNav' => (string) ($data['activeAdminNav'] ?? 'dashboard'),
         ]);
     }
@@ -572,10 +751,16 @@ final class PageController
     {
         $baseUrl = $this->resolveBaseUrl();
         $csrfToken = $this->csrf->generateToken();
+        $locale = is_string($data['locale'] ?? null)
+            ? (I18n::normalizeLocale($data['locale']) ?? I18n::DEFAULT_LOCALE)
+            : I18n::detectLocale();
+        $t = static fn (string $k): string => I18n::t($k, $locale);
 
         $viewData = array_merge($data, [
             'baseUrl' => $baseUrl,
             'csrfToken' => $csrfToken,
+            'locale' => $locale,
+            't' => $t,
         ]);
 
         $content = $this->render($view, $viewData);
@@ -586,11 +771,25 @@ final class PageController
             'csrfToken' => $csrfToken,
             'baseUrl' => $baseUrl,
             'user' => $data['user'] ?? null,
+            'locale' => $locale,
+            't' => $t,
             'activeNav' => (string) ($data['activeNav'] ?? 'home'),
             'extraStyles' => is_array($data['extraStyles'] ?? null) ? $data['extraStyles'] : [],
             'extraExternalScripts' => is_array($data['extraExternalScripts'] ?? null) ? $data['extraExternalScripts'] : [],
             'extraScripts' => is_array($data['extraScripts'] ?? null) ? $data['extraScripts'] : [],
         ]);
+    }
+
+    /**
+     * Resolve active UI locale from the request query/cookies.
+     *
+     * @param array<string, mixed> $request
+     */
+    private function resolveLocale(array $request): string
+    {
+        $query = is_array($request['query'] ?? null) ? $request['query'] : null;
+        $cookies = is_array($request['cookies'] ?? null) ? $request['cookies'] : null;
+        return I18n::detectLocale($query, $cookies);
     }
 
     private function resolveBaseUrl(): string

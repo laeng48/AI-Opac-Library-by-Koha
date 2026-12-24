@@ -14,12 +14,12 @@ A production-ready, AI-powered university library OPAC designed to integrate wit
 > 1. ภาพรวมสถาปัตยกรรมและสเปกเซิร์ฟเวอร์แนะนำ
 > 2. รายการซอฟต์แวร์และแพ็กเกจทั้งหมดที่ต้องติดตั้งบน Ubuntu 24.04
 > 3. การติดตั้งและปรับแต่ง MySQL 8.0 (FULLTEXT ภาษาไทย)
-> 4. การนำโค้ดขึ้นเซิร์ฟเวอร์, รัน SQL Migrations (`001_init_schema.sql`, `002_add_koha_patron_link.sql`) และตั้งค่า `.env`
+> 4. การนำโค้ดขึ้นเซิร์ฟเวอร์, รัน SQL Migrations ทั้ง 5 ไฟล์ (`001_init_schema.sql` – `005_phase3_ux_engagement.sql`) และตั้งค่า `.env`
 > 5. การติดตั้ง Python AI Service และ `systemd` (`opac-ai.service`)
 > 6. การติดตั้ง Qdrant Vector DB และสมอง AI (Local Ollama หรือ OpenAI-Compatible API Key)
 > 7. การตั้งค่า Web Server (เลือกได้ทั้ง **Apache 2.4** หรือ **Nginx + PHP-FPM**)
 > 8. การเปิดใช้งาน HTTPS (TLS / Certbot) และ Firewall (UFW)
-> 9. การตั้ง Cron Job สำหรับ Backup รายวัน, AI Auto-Retrain, การกำหนดสิทธิ์ Admin คนแรก และการตั้ง `sudoers` สำหรับหน้า **Admin → System & AI Models (`/admin/system`)**
+> 9. การตั้ง Cron Job สำหรับ Backup รายวัน, **Koha Auto-Sync**, AI Auto-Retrain, การกำหนดสิทธิ์ Admin คนแรก และการตั้ง `sudoers` สำหรับหน้า **Admin → System & AI Models (`/admin/system`)**
 > 10. การตรวจสอบความพร้อมของบริการและตารางแก้ปัญหาที่พบบ่อย (Troubleshooting)
 > 11. การติดตั้งแบบ All-in-One ด้วย **Docker Compose**
 > 12. การรัน Python และคู่มือพัฒนา "สมอง AI" (AI Brain Lifecycle & Self-Learning Retrain)
@@ -30,6 +30,31 @@ A production-ready, AI-powered university library OPAC designed to integrate wit
 git clone https://github.com/laeng48/AI-Opac-Library-by-Koha.git
 cd AI-Opac-Library-by-Koha
 ```
+
+---
+
+## Feature Phases Overview / สรุปฟีเจอร์หลักทั้ง 3 เฟสใหม่
+
+นอกเหนือจากระบบสืบค้น Hybrid AI Search, Strict RAG Chat และ Koha OAuth2 Availability & Holds แล้ว ระบบยังครอบคลุมฟีเจอร์ระดับห้องสมุดมหาวิทยาลัยครบทั้ง 3 เฟส:
+
+### Phase 1 — Academic & Discovery Tools (เครื่องมือวิชาการและการสืบค้นขั้นสูง)
+- **Citation Generator & Export:** สร้างและส่งออกรายการอ้างอิงบรรณานุกรมอัตโนมัติในรูปแบบ **APA 7th**, **MLA 9th**, **Chicago**, **IEEE**, **BibTeX (`.bib`)** และ **RIS (`.ris`)** รองรับทั้งแบบรายเล่ม (Single) และส่งออกหลายรายการพร้อมกัน (Batch Export)
+- **Advanced Search:** สืบค้นเจาะจงเขตข้อมูล (Title, Author, Subject, ISBN, Call Number) พร้อมตัวเชื่อมตรรกะ **Boolean (`AND` / `OR` / `NOT`)**, ตัวกรอง **Item Type / Branch / Shelving Location** และตัวเลือกเรียงลำดับผลลัพธ์ (**Sort:** Relevance, Newest, Oldest, Title, Popularity, Rating)
+- **Virtual Shelf Browser:** จำลองชั้นวางหนังสือเสมือนจริงตามเลขเรียกหนังสือ (Call Number) ในหน้ารายละเอียดหนังสือ เพื่อไล่ดูหนังสือข้างเคียงบนชั้นเดียวกัน
+- **Reading Lists & Book Cart:** ระบบจัดทำรายการหนังสือส่วนตัว (Public/Private) พร้อมลิงก์แชร์สาธารณะ `/lists/{token}` และตะกร้าหนังสือ (**Book Cart**) สำหรับรวบรวมและส่งออกอ้างอิงแบบกลุ่ม
+- **Course Reserves (`/course-reserves`) & Serials Holdings (`/serials`):** หน้าสืบค้นหนังสือสำรองรายวิชา (Course Reserves) และรายการวารสาร/สิ่งพิมพ์ต่อเนื่อง (Serials Holdings) ของห้องสมุด
+
+### Phase 2 — Koha Auto-Sync (ซิงก์บรรณานุกรมจาก Koha อัตโนมัติ)
+- **Incremental Auto-Sync:** ซิงก์ข้อมูลบรรณานุกรมแบบส่วนต่าง (Incremental) จาก Koha ได้ทั้งผ่าน **Koha REST API** (`koha_rest`) และ **OAI-PMH** (`oai_pmh`) พร้อมระบบป้องกัน **XXE** และ **SSRF** อย่างเข้มงวด, รองรับ **Soft-Delete** สำหรับรายการที่ถูกลบหรือซ่อน (Deleted/Suppressed) และโหมด **Dry Run** สำหรับทดสอบก่อนเขียนลงฐานข้อมูลจริง
+- **Admin UI (`/admin/koha-sync`):** หน้าจัดการสำหรับผู้ดูแลระบบในการตั้งค่าโหมดการซิงก์, URL/พารามิเตอร์ OAI-PMH, ดูประวัติการทำงานแต่ละรอบ และกดสั่งซิงก์หรือ Dry Run ได้ทันที
+- **CLI & Cron Automation:** สคริปต์ CLI โดยเฉพาะที่ `web/scripts/koha_sync_cli.php` (รองรับ `--force`, `--dry-run`, `--mode=koha_rest|oai_pmh`, `--since=YYYY-MM-DD`) และสคริปต์ Cron Wrapper พร้อม `flock` ป้องกันการทำงานซ้อนที่ `scripts/cron-koha-sync.sh`
+
+### Phase 3 — UX & Engagement (ประสบการณ์ผู้ใช้และการมีส่วนร่วม)
+- **Discovery Hub:** ศูนย์รวมแนะนำทรัพยากรหน้าแรก แสดง **หนังสือมาใหม่ (New Arrivals)**, **หนังสือยอดนิยม (Popular Books)** และ **ข่าวสาร/ประกาศห้องสมุด (Library News)**
+- **Multi-language UI (TH / EN):** ระบบสลับภาษาอินเทอร์เฟซ **ไทย / อังกฤษ** (`web/src/Support/I18n.php`) พร้อมจดจำค่าภาษาของผู้ใช้
+- **Reader Reviews & User Tags:** ระบบเขียนรีวิวหนังสือโดยสมาชิก (ผ่านขั้นตอนอนุมัติโดย Admin ก่อนเผยแพร่สาธารณะ) และระบบติดแท็กหนังสือโดยผู้ใช้ (**User Tags**)
+- **Interactive SVG Shelf Map / Floor Guide:** แผนผังชั้นวางหนังสือแบบ Interactive SVG แสดงตำแหน่งชั้นและโซนจัดเก็บหนังสือตามเลขเรียกและสถานที่จัดเก็บ
+- **Admin Community (`/admin/community`):** หน้าจัดการชุมชนผู้อ่านสำหรับกลั่นกรอง/อนุมัติรีวิว (Review Moderation), จัดการแท็กผู้ใช้ และเพิ่ม/แก้ไข/เผยแพร่ข่าวสารห้องสมุด
 
 ---
 
@@ -62,14 +87,15 @@ flowchart LR
 
 | Path | Description |
 | :--- | :--- |
-| `web/` | PHP 8.2+ Front Controller (`web/public/index.php`), PDO Repositories, Services, REST API Controllers, Views, Assets, PHPUnit tests, and `web/Dockerfile` |
+| `web/` | PHP 8.2+ Front Controller (`web/public/index.php`), PDO Repositories, Services, REST API Controllers, Views, Assets, CLI scripts (`web/scripts/koha_sync_cli.php`), PHPUnit tests, and `web/Dockerfile` |
 | `ai-service/` | Python 3.11+ FastAPI internal AI microservice (`app/`), MARC 21 ETL, PyThaiNLP, BGE-M3 embedder, Qdrant/FAISS client, LightGBM re-ranker & trainer, Pytest suite, and `ai-service/Dockerfile` |
-| `database/migrations/` | Idempotent MySQL 8.0 schemas (`001_init_schema.sql` — 12 tables with FULLTEXT & composite indexes, `002_add_koha_patron_link.sql` — Koha Patron authentication & linking) |
+| `database/migrations/` | Idempotent MySQL 8.0 schemas: `001_init_schema.sql` (core tables + FULLTEXT), `002_add_koha_patron_link.sql` (Koha Patron auth & linking), `003_phase1_academic_tools.sql` (Reading Lists, Course Reserves, Serials), `004_phase2_koha_auto_sync.sql` (Koha Auto-Sync settings & runs), `005_phase3_ux_engagement.sql` (News, Reviews, Tags, Shelf Map, i18n) |
 | `docs/` | Complete step-by-step Thai deployment & AI lifecycle manual ([`docs/install-ubuntu-24.04.html`](docs/install-ubuntu-24.04.html)) |
 | `nginx/nginx.conf` | Hardened production Nginx configuration (TLS/HSTS, CSP, rate limiting, SSE `fastcgi_buffering off`, 100 MB `.mrc` uploads) |
 | `docker-compose.yml` | Full containerized stack (`nginx`, `php-fpm`, `mysql:8.0`, `python-ai`, `qdrant`) |
 | `systemd/opac-ai.service` | Ubuntu 24.04 systemd unit binding Python AI strictly to `127.0.0.1:8001` |
 | `scripts/backup.sh` | Automated daily `mysqldump --single-transaction` + Qdrant snapshot backup with retention pruning |
+| `scripts/cron-koha-sync.sh` | Scheduled incremental Koha Auto-Sync cron wrapper invoking `web/scripts/koha_sync_cli.php` with `flock` lock & JSON logs |
 | `scripts/cron-retrain.sh` | Scheduled LightGBM re-ranker retraining script calling `POST /internal/train/reranker` |
 
 ---
@@ -168,6 +194,9 @@ FLUSH PRIVILEGES;
 
 mysql -u opac_user -p opac_ai < /opt/opac/database/migrations/001_init_schema.sql
 mysql -u opac_user -p opac_ai < /opt/opac/database/migrations/002_add_koha_patron_link.sql
+mysql -u opac_user -p opac_ai < /opt/opac/database/migrations/003_phase1_academic_tools.sql
+mysql -u opac_user -p opac_ai < /opt/opac/database/migrations/004_phase2_koha_auto_sync.sql
+mysql -u opac_user -p opac_ai < /opt/opac/database/migrations/005_phase3_ux_engagement.sql
 ```
 
 *(Optional)* Tune MySQL FULLTEXT token size for short Thai/English terms in `/etc/mysql/mysql.conf.d/mysqld.cnf`:
@@ -256,10 +285,10 @@ source /opt/opac/.env
 curl -fsS -H "X-Internal-API-Key: ${INTERNAL_API_KEY}" http://127.0.0.1:8001/internal/health
 ```
 
-### Step 7: Schedule Automated Daily Backups & Nightly AI Retraining (Cron)
+### Step 7: Schedule Automated Daily Backups, Koha Auto-Sync & Nightly AI Retraining (Cron)
 
 ```bash
-sudo chmod +x /opt/opac/scripts/backup.sh /opt/opac/scripts/cron-retrain.sh
+sudo chmod +x /opt/opac/scripts/backup.sh /opt/opac/scripts/cron-koha-sync.sh /opt/opac/scripts/cron-retrain.sh
 sudo crontab -e
 ```
 
@@ -269,8 +298,18 @@ Add the following entries:
 # Daily MySQL + Qdrant snapshot backup at 02:00 (retains 14 days)
 0 2 * * * /opt/opac/scripts/backup.sh >> /var/log/opac/backup.log 2>&1
 
+# Incremental Koha Auto-Sync every 6 hours (REST API or OAI-PMH)
+0 */6 * * * /opt/opac/scripts/cron-koha-sync.sh >> /var/log/opac/koha-sync.log 2>&1
+
 # Nightly LightGBM Re-ranker retraining at 03:00
 0 3 * * * /opt/opac/scripts/cron-retrain.sh >> /var/log/opac/retrain.log 2>&1
+```
+
+You can also invoke the Koha sync CLI manually for testing or one-off backfills:
+
+```bash
+php /opt/opac/web/scripts/koha_sync_cli.php --force --dry-run
+php /opt/opac/web/scripts/koha_sync_cli.php --force --mode=koha_rest --since=2025-01-01
 ```
 
 ---
@@ -326,6 +365,9 @@ DOCKER_MODE=true BACKUP_DIR=/var/backups/opac /opt/opac/scripts/backup.sh
    C:\xampp\mysql\bin\mysql.exe -u root -e "CREATE DATABASE IF NOT EXISTS opac_ai CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
    Get-Content C:\xampp\htdocs\opac\database\migrations\001_init_schema.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
    Get-Content C:\xampp\htdocs\opac\database\migrations\002_add_koha_patron_link.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
+   Get-Content C:\xampp\htdocs\opac\database\migrations\003_phase1_academic_tools.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
+   Get-Content C:\xampp\htdocs\opac\database\migrations\004_phase2_koha_auto_sync.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
+   Get-Content C:\xampp\htdocs\opac\database\migrations\005_phase3_ux_engagement.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
    ```
 5. **Install Composer Autoloader:**
    ```powershell
@@ -384,6 +426,6 @@ pytest -v tests/
 - [x] **SSE Streaming:** `fastcgi_buffering off`, `proxy_buffering off`, and `gzip off` configured on `/api/v1/ai/chat`.
 
 ### Maintainability / การดูแลรักษา
-- [x] **Idempotent Migrations:** Versioned SQL schema in `database/migrations/001_init_schema.sql`.
-- [x] **Automated Backups & Retraining:** Daily `scripts/backup.sh` (`mysqldump --single-transaction` + Qdrant snapshots + SHA-256 + retention pruning) and nightly `scripts/cron-retrain.sh` with `flock` locking and structured JSON logs.
+- [x] **Idempotent Migrations:** Versioned SQL schemas in `database/migrations/` (`001_init_schema.sql` through `005_phase3_ux_engagement.sql`).
+- [x] **Automated Backups, Koha Auto-Sync & Retraining:** Daily `scripts/backup.sh` (`mysqldump --single-transaction` + Qdrant snapshots + SHA-256 + retention pruning), scheduled `scripts/cron-koha-sync.sh` (`web/scripts/koha_sync_cli.php` with `flock` locking), and nightly `scripts/cron-retrain.sh` with `flock` locking and structured JSON logs.
 - [x] **Zero Hardcoded Secrets:** All credentials and secrets managed via `.env` and documented in `.env.example`.

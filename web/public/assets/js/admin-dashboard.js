@@ -1267,14 +1267,783 @@
         } catch (_) {}
     }
 
+    // =========================================================================
+    // 7. Koha Auto-Sync Control Panel (/admin/koha-sync)
+    // =========================================================================
+    let kohaRunsOffset = 0;
+    const KOHA_RUNS_LIMIT = 20;
+
+    function initKohaSyncPage() {
+        const refreshAllBtn = document.getElementById('btnRefreshKohaSync');
+        const refreshRunsBtn = document.getElementById('btnRefreshKohaRuns');
+        const settingsForm = document.getElementById('kohaSyncSettingsForm');
+        const manualForm = document.getElementById('kohaManualSyncForm');
+        const modeSelect = document.getElementById('kohaSyncMode');
+        const intervalSelect = document.getElementById('kohaSyncIntervalHours');
+        const copyCronBtn = document.getElementById('btnCopyKohaCron');
+        const prevBtn = document.getElementById('btnKohaRunsPrev');
+        const nextBtn = document.getElementById('btnKohaRunsNext');
+
+        if (refreshAllBtn) {
+            refreshAllBtn.addEventListener('click', function () {
+                loadKohaSyncStatus();
+                loadKohaSyncRuns(kohaRunsOffset);
+            });
+        }
+        if (refreshRunsBtn) {
+            refreshRunsBtn.addEventListener('click', function () {
+                loadKohaSyncRuns(kohaRunsOffset);
+            });
+        }
+        if (modeSelect) {
+            modeSelect.addEventListener('change', toggleKohaOaiFields);
+        }
+        if (intervalSelect) {
+            intervalSelect.addEventListener('change', updateKohaCronSnippet);
+        }
+        if (settingsForm) {
+            settingsForm.addEventListener('submit', handleKohaSettingsSave);
+        }
+        if (manualForm) {
+            manualForm.addEventListener('submit', handleKohaManualRun);
+        }
+        if (copyCronBtn) {
+            copyCronBtn.addEventListener('click', handleCopyKohaCron);
+        }
+        if (prevBtn) {
+            prevBtn.addEventListener('click', function () {
+                if (kohaRunsOffset >= KOHA_RUNS_LIMIT) {
+                    loadKohaSyncRuns(kohaRunsOffset - KOHA_RUNS_LIMIT);
+                }
+            });
+        }
+        if (nextBtn) {
+            nextBtn.addEventListener('click', function () {
+                loadKohaSyncRuns(kohaRunsOffset + KOHA_RUNS_LIMIT);
+            });
+        }
+
+        toggleKohaOaiFields();
+        updateKohaCronSnippet();
+        loadKohaSyncStatus();
+        loadKohaSyncRuns(0);
+    }
+
+    function toggleKohaOaiFields() {
+        const modeSelect = document.getElementById('kohaSyncMode');
+        const oaiGroup = document.getElementById('kohaOaiFieldsGroup');
+        if (!modeSelect || !oaiGroup) return;
+        const isOai = modeSelect.value === 'oai_pmh';
+        oaiGroup.classList.toggle('d-none', !isOai);
+    }
+
+    function updateKohaCronSnippet() {
+        const intervalSelect = document.getElementById('kohaSyncIntervalHours');
+        const snippetEl = document.getElementById('kohaCronSnippet');
+        if (!snippetEl) return;
+        const hours = Number(intervalSelect ? intervalSelect.value : 6);
+        let schedule = '0 */6 * * *';
+        if (hours === 1) {
+            schedule = '0 * * * *';
+        } else if (hours === 12) {
+            schedule = '0 */12 * * *';
+        } else if (hours === 24) {
+            schedule = '0 2 * * *';
+        }
+        snippetEl.textContent = schedule + ' /opt/opac/scripts/cron-koha-sync.sh >> /var/log/opac-koha-sync.log 2>&1';
+    }
+
+    function toBool(v) {
+        if (typeof v === 'boolean') return v;
+        if (typeof v === 'number') return v !== 0;
+        if (typeof v === 'string') {
+            const norm = v.trim().toLowerCase();
+            return norm === '1' || norm === 'true' || norm === 'yes';
+        }
+        return false;
+    }
+
+    function isKohaDryRun(run) {
+        if (!run || typeof run !== 'object') return false;
+        return toBool(run.dry_run) || Boolean(run.summary && toBool(run.summary.dry_run));
+    }
+
+    function formatKohaModeLabel(mode) {
+        if (mode === 'oai_pmh') return 'OAI-PMH';
+        if (mode === 'koha_rest') return 'Koha REST API';
+        return mode ? String(mode) : '-';
+    }
+
+    function renderKohaStatusBadge(status) {
+        const s = String(status || 'unknown').toLowerCase();
+        if (s === 'completed' || s === 'success') {
+            return '<span class="badge text-bg-success">' + api.escapeHtml(s) + '</span>';
+        }
+        if (s === 'running' || s === 'pending' || s === 'queued') {
+            return '<span class="badge text-bg-info text-dark">' + api.escapeHtml(s) + '</span>';
+        }
+        if (s === 'partial' || s === 'warning') {
+            return '<span class="badge text-bg-warning text-dark">' + api.escapeHtml(s) + '</span>';
+        }
+        if (s === 'failed' || s === 'error') {
+            return '<span class="badge text-bg-danger">' + api.escapeHtml(s) + '</span>';
+        }
+        return '<span class="badge text-bg-secondary">' + api.escapeHtml(s) + '</span>';
+    }
+
+    async function loadKohaSyncStatus() {
+        try {
+            const res = await api.get('/api/v1/admin/koha-sync/status', null, { silent: false });
+            const data = res.data || {};
+            renderKohaSyncStatus(data);
+        } catch (_) {
+            const cfgEl = document.getElementById('kpiKohaConfigured');
+            if (cfgEl) {
+                cfgEl.innerHTML = '<span class="badge text-bg-danger">โหลดสถานะไม่สำเร็จ</span>';
+            }
+        }
+    }
+
+    function renderKohaSyncStatus(data) {
+        const settings = data.settings || {};
+        const latestRun = data.latest_run || null;
+        const kohaConfigured = toBool(data.koha_configured);
+
+        const syncEnabled = toBool(settings.sync_enabled);
+        const syncMode = settings.sync_mode === 'oai_pmh' ? 'oai_pmh' : 'koha_rest';
+        const intervalHours = Number(settings.sync_interval_hours || 6);
+        const autoSuppress = toBool(settings.auto_suppress_deleted);
+        const lastSyncAt = settings.last_successful_sync_at || (latestRun && latestRun.finished_at) || '';
+
+        // 1. Top KPI cards
+        const cfgEl = document.getElementById('kpiKohaConfigured');
+        if (cfgEl) {
+            cfgEl.innerHTML = kohaConfigured
+                ? '<span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>พร้อมเชื่อมต่อ</span>'
+                : '<span class="badge text-bg-warning text-dark"><i class="bi bi-exclamation-triangle me-1"></i>ยังไม่ได้ตั้งค่า</span>';
+        }
+
+        const autoStateEl = document.getElementById('kpiAutoSyncState');
+        if (autoStateEl) {
+            autoStateEl.innerHTML = syncEnabled
+                ? 'Auto-Sync: <span class="text-success fw-semibold">เปิดใช้งาน</span>'
+                : 'Auto-Sync: <span class="text-body-secondary fw-semibold">ปิดใช้งาน</span>';
+        }
+
+        const modeEl = document.getElementById('kpiKohaSyncMode');
+        if (modeEl) {
+            modeEl.textContent = formatKohaModeLabel(syncMode);
+        }
+
+        const intervalEl = document.getElementById('kpiKohaSyncInterval');
+        if (intervalEl) {
+            intervalEl.textContent = 'รอบเวลาซิงก์: ทุก ' + String(intervalHours) + ' ชั่วโมง';
+        }
+
+        const lastSyncEl = document.getElementById('kpiLastSyncAt');
+        if (lastSyncEl) {
+            lastSyncEl.textContent = lastSyncAt ? String(lastSyncAt) : 'ยังไม่เคยซิงก์';
+        }
+
+        const latestStatusEl = document.getElementById('kpiLatestRunStatus');
+        if (latestStatusEl) {
+            if (latestRun) {
+                latestStatusEl.innerHTML = 'สถานะรอบล่าสุด: ' + renderKohaStatusBadge(latestRun.status);
+            } else {
+                latestStatusEl.textContent = 'ยังไม่มีประวัติการซิงก์';
+            }
+        }
+
+        const summaryEl = document.getElementById('kpiLatestSummary');
+        const subSummaryEl = document.getElementById('kpiLatestSubSummary');
+        if (summaryEl && subSummaryEl) {
+            if (latestRun) {
+                const ins = fmtNumber(latestRun.inserted_count ?? latestRun.records_inserted ?? 0);
+                const upd = fmtNumber(latestRun.updated_count ?? latestRun.records_updated ?? 0);
+                const sup = fmtNumber(latestRun.suppressed_count ?? latestRun.records_suppressed ?? 0);
+                const fail = Number(latestRun.failed_count ?? latestRun.records_failed ?? 0);
+                summaryEl.innerHTML =
+                    '<span class="text-success">+' + api.escapeHtml(ins) + '</span> / ' +
+                    '<span class="text-primary">~' + api.escapeHtml(upd) + '</span> / ' +
+                    '<span class="text-warning">-' + api.escapeHtml(sup) + '</span>';
+                subSummaryEl.textContent =
+                    'เพิ่ม / อัปเดต / ซ่อนออก' + (fail > 0 ? ' (ผิดพลาด ' + fmtNumber(fail) + ')' : '');
+            } else {
+                summaryEl.textContent = '-';
+                subSummaryEl.textContent = 'เพิ่มใหม่ / อัปเดต / ซ่อนออก';
+            }
+        }
+
+        // 2. Populate Settings Form
+        const enabledInput = document.getElementById('kohaSyncEnabled');
+        const modeSelect = document.getElementById('kohaSyncMode');
+        const oaiUrlInput = document.getElementById('kohaOaiPmhUrl');
+        const oaiPrefixInput = document.getElementById('kohaOaiMetadataPrefix');
+        const intervalSelect = document.getElementById('kohaSyncIntervalHours');
+        const suppressInput = document.getElementById('kohaAutoSuppressDeleted');
+        const runModeSelect = document.getElementById('kohaRunMode');
+
+        if (enabledInput) enabledInput.checked = syncEnabled;
+        if (modeSelect) modeSelect.value = syncMode;
+        if (oaiUrlInput) oaiUrlInput.value = settings.oai_pmh_url ? String(settings.oai_pmh_url) : '';
+        if (oaiPrefixInput) {
+            oaiPrefixInput.value = settings.oai_metadata_prefix ? String(settings.oai_metadata_prefix) : 'marcxml';
+        }
+        if (intervalSelect) {
+            const validIntervals = ['1', '6', '12', '24'];
+            const strInterval = String(intervalHours);
+            intervalSelect.value = validIntervals.includes(strInterval) ? strInterval : '6';
+        }
+        if (suppressInput) suppressInput.checked = autoSuppress;
+        if (runModeSelect && !runModeSelect.dataset.userChanged) {
+            runModeSelect.value = syncMode;
+            runModeSelect.addEventListener('change', function () {
+                runModeSelect.dataset.userChanged = '1';
+            }, { once: true });
+        }
+
+        toggleKohaOaiFields();
+        updateKohaCronSnippet();
+
+        // If recent_runs came with status and table is still loading, render immediately
+        if (Array.isArray(data.recent_runs) && kohaRunsOffset === 0) {
+            const tbody = document.getElementById('kohaRunsTableBody');
+            if (tbody && tbody.dataset.loaded !== '1') {
+                renderKohaRunsTable(data.recent_runs, data.recent_runs.length, 0);
+            }
+        }
+    }
+
+    async function handleKohaSettingsSave(e) {
+        e.preventDefault();
+        const saveBtn = document.getElementById('btnSaveKohaSettings');
+        const spinner = document.getElementById('kohaSaveSpinner');
+
+        const syncMode = (document.getElementById('kohaSyncMode') || {}).value || 'koha_rest';
+        const oaiUrl = ((document.getElementById('kohaOaiPmhUrl') || {}).value || '').trim();
+        const oaiPrefix = ((document.getElementById('kohaOaiMetadataPrefix') || {}).value || 'marcxml').trim();
+        const intervalHours = Number((document.getElementById('kohaSyncIntervalHours') || {}).value || 6);
+
+        if (syncMode === 'oai_pmh' && !oaiUrl) {
+            api.toast('กรุณาระบุ OAI-PMH Endpoint URL เมื่อเลือกโหมด OAI-PMH', 'warning');
+            const urlEl = document.getElementById('kohaOaiPmhUrl');
+            if (urlEl) urlEl.focus();
+            return;
+        }
+
+        const payload = {
+            sync_enabled: Boolean((document.getElementById('kohaSyncEnabled') || {}).checked),
+            sync_mode: syncMode,
+            oai_pmh_url: oaiUrl,
+            oai_metadata_prefix: oaiPrefix || 'marcxml',
+            sync_interval_hours: intervalHours,
+            auto_suppress_deleted: Boolean((document.getElementById('kohaAutoSuppressDeleted') || {}).checked),
+        };
+
+        if (saveBtn) saveBtn.disabled = true;
+        if (spinner) spinner.classList.remove('d-none');
+
+        try {
+            await api.patch('/api/v1/admin/koha-sync/settings', payload);
+            api.toast('บันทึกการตั้งค่า Koha Auto-Sync เรียบร้อยแล้ว', 'success');
+            await loadKohaSyncStatus();
+        } catch (_) {
+            // OpacApi already displays error toast
+        } finally {
+            if (saveBtn) saveBtn.disabled = false;
+            if (spinner) spinner.classList.add('d-none');
+        }
+    }
+
+    async function handleKohaManualRun(e) {
+        e.preventDefault();
+        const runBtn = document.getElementById('btnRunKohaSync');
+        const spinner = document.getElementById('kohaRunSpinner');
+        const resultBox = document.getElementById('kohaRunResultBox');
+
+        const mode = (document.getElementById('kohaRunMode') || {}).value || 'koha_rest';
+        const sinceRaw = ((document.getElementById('kohaRunSince') || {}).value || '').trim();
+        const dryRun = Boolean((document.getElementById('kohaRunDryRun') || {}).checked);
+
+        let sinceIso = null;
+        if (sinceRaw) {
+            const parsedDate = new Date(sinceRaw);
+            sinceIso = Number.isNaN(parsedDate.getTime()) ? sinceRaw : parsedDate.toISOString();
+        }
+
+        const payload = {
+            mode: mode,
+            since: sinceIso,
+            dry_run: dryRun,
+        };
+
+        if (runBtn) runBtn.disabled = true;
+        if (spinner) spinner.classList.remove('d-none');
+
+        try {
+            const res = await api.post('/api/v1/admin/koha-sync/run', payload);
+            const run = (res.data && res.data.run) || res.data || {};
+            renderKohaManualRunResult(run, dryRun);
+            api.toast(
+                dryRun ? 'ทดสอบซิงก์ (Dry Run) เสร็จสิ้น' : 'ซิงก์ข้อมูลจาก Koha เสร็จสิ้น',
+                run.status === 'failed' ? 'warning' : 'success'
+            );
+            await Promise.allSettled([
+                loadKohaSyncStatus(),
+                loadKohaSyncRuns(0),
+            ]);
+        } catch (err) {
+            if (resultBox) {
+                resultBox.classList.remove('d-none');
+                const badgeEl = document.getElementById('kohaRunResultBadge');
+                const bodyEl = document.getElementById('kohaRunResultBody');
+                if (badgeEl) {
+                    badgeEl.className = 'badge text-bg-danger';
+                    badgeEl.textContent = 'failed';
+                }
+                if (bodyEl) {
+                    bodyEl.innerHTML =
+                        '<div class="text-danger">' +
+                        api.escapeHtml((err && err.message) || 'การซิงก์ล้มเหลว') +
+                        '</div>';
+                }
+            }
+        } finally {
+            if (runBtn) runBtn.disabled = false;
+            if (spinner) spinner.classList.add('d-none');
+        }
+    }
+
+    function renderKohaManualRunResult(run, dryRun) {
+        const resultBox = document.getElementById('kohaRunResultBox');
+        const badgeEl = document.getElementById('kohaRunResultBadge');
+        const bodyEl = document.getElementById('kohaRunResultBody');
+        if (!resultBox || !bodyEl) return;
+
+        resultBox.classList.remove('d-none');
+        const status = String(run.status || 'completed');
+        const isDry = Boolean(dryRun) || isKohaDryRun(run);
+        if (badgeEl) {
+            badgeEl.className = status === 'failed'
+                ? 'badge text-bg-danger'
+                : (status === 'partial' ? 'badge text-bg-warning text-dark' : 'badge text-bg-success');
+            badgeEl.textContent = isDry ? status + ' (Dry Run)' : status;
+        }
+
+        const fetched = fmtNumber(run.fetched_count ?? run.records_fetched ?? 0);
+        const inserted = fmtNumber(run.inserted_count ?? run.records_inserted ?? 0);
+        const updated = fmtNumber(run.updated_count ?? run.records_updated ?? 0);
+        const suppressed = fmtNumber(run.suppressed_count ?? run.records_suppressed ?? 0);
+        const failed = fmtNumber(run.failed_count ?? run.records_failed ?? 0);
+        const errMsg = run.error_message ? String(run.error_message) : '';
+
+        let html =
+            '<div class="row g-2 text-center mb-2">' +
+                '<div class="col-4"><div class="text-body-secondary">ดึงมา</div><div class="fw-bold">' + api.escapeHtml(fetched) + '</div></div>' +
+                '<div class="col-4"><div class="text-body-secondary">เพิ่มใหม่</div><div class="fw-bold text-success">+' + api.escapeHtml(inserted) + '</div></div>' +
+                '<div class="col-4"><div class="text-body-secondary">อัปเดต</div><div class="fw-bold text-primary">~' + api.escapeHtml(updated) + '</div></div>' +
+                '<div class="col-6"><div class="text-body-secondary">ซ่อนออก</div><div class="fw-bold text-warning">-' + api.escapeHtml(suppressed) + '</div></div>' +
+                '<div class="col-6"><div class="text-body-secondary">ผิดพลาด</div><div class="fw-bold text-danger">' + api.escapeHtml(failed) + '</div></div>' +
+            '</div>';
+
+        if (errMsg) {
+            html += '<div class="alert alert-danger py-1 px-2 mb-0 small">' + api.escapeHtml(errMsg) + '</div>';
+        }
+        bodyEl.innerHTML = html;
+    }
+
+    async function loadKohaSyncRuns(offset) {
+        const safeOffset = Math.max(0, Number(offset || 0));
+        kohaRunsOffset = safeOffset;
+        try {
+            const res = await api.get(
+                '/api/v1/admin/koha-sync/runs',
+                { limit: KOHA_RUNS_LIMIT, offset: safeOffset },
+                { silent: true }
+            );
+            const data = res.data || {};
+            const items = Array.isArray(data.items) ? data.items : [];
+            const total = Number(data.total ?? items.length);
+            renderKohaRunsTable(items, total, safeOffset);
+        } catch (_) {
+            const tbody = document.getElementById('kohaRunsTableBody');
+            if (tbody) {
+                tbody.innerHTML =
+                    '<tr><td colspan="11" class="text-center text-danger py-4">ไม่สามารถโหลดประวัติการซิงก์ได้</td></tr>';
+            }
+        }
+    }
+
+    function renderKohaRunsTable(items, total, offset) {
+        const tbody = document.getElementById('kohaRunsTableBody');
+        const metaEl = document.getElementById('kohaRunsMeta');
+        const paginationWrap = document.getElementById('kohaRunsPagination');
+        const pageInfoEl = document.getElementById('kohaRunsPageInfo');
+        const prevBtn = document.getElementById('btnKohaRunsPrev');
+        const nextBtn = document.getElementById('btnKohaRunsNext');
+
+        if (!tbody) return;
+        tbody.dataset.loaded = '1';
+
+        if (metaEl) {
+            metaEl.textContent = 'ทั้งหมด ' + fmtNumber(total) + ' รอบการซิงก์';
+        }
+
+        if (!items.length) {
+            tbody.innerHTML =
+                '<tr><td colspan="11" class="text-center text-body-secondary py-4">ยังไม่มีประวัติการซิงก์ข้อมูล</td></tr>';
+            if (paginationWrap) paginationWrap.classList.add('d-none');
+            return;
+        }
+
+        tbody.innerHTML = items.map(function (run) {
+            const id = run.id ?? '-';
+            const mode = run.sync_mode || run.mode || '-';
+            const trigger = String(run.trigger_type || 'manual').toLowerCase();
+            const isDryRun = isKohaDryRun(run);
+            const triggerBadge = trigger === 'scheduled' || trigger === 'cron'
+                ? '<span class="badge text-bg-primary">Scheduled</span>'
+                : '<span class="badge text-bg-secondary">Manual</span>';
+            const dryRunTag = isDryRun ? ' <span class="badge text-bg-light border text-dark">Dry Run</span>' : '';
+            const started = run.started_at ? String(run.started_at) : '-';
+            const finished = run.finished_at ? String(run.finished_at) : '-';
+            const errMsg = run.error_message ? String(run.error_message) : '';
+
+            return (
+                '<tr>' +
+                    '<td class="font-monospace">#' + api.escapeHtml(id) + '</td>' +
+                    '<td><span class="font-monospace">' + api.escapeHtml(formatKohaModeLabel(mode)) + '</span></td>' +
+                    '<td>' + triggerBadge + dryRunTag + '</td>' +
+                    '<td>' + renderKohaStatusBadge(run.status) + '</td>' +
+                    '<td class="text-end font-monospace">' + api.escapeHtml(fmtNumber(run.fetched_count ?? run.records_fetched ?? 0)) + '</td>' +
+                    '<td class="text-end font-monospace text-success">' + api.escapeHtml(fmtNumber(run.inserted_count ?? run.records_inserted ?? 0)) + '</td>' +
+                    '<td class="text-end font-monospace text-primary">' + api.escapeHtml(fmtNumber(run.updated_count ?? run.records_updated ?? 0)) + '</td>' +
+                    '<td class="text-end font-monospace text-warning">' + api.escapeHtml(fmtNumber(run.suppressed_count ?? run.records_suppressed ?? 0)) + '</td>' +
+                    '<td class="text-end font-monospace text-danger">' + api.escapeHtml(fmtNumber(run.failed_count ?? run.records_failed ?? 0)) + '</td>' +
+                    '<td class="small">' +
+                        '<div>' + api.escapeHtml(started) + '</div>' +
+                        '<div class="text-body-secondary">' + api.escapeHtml(finished) + '</div>' +
+                    '</td>' +
+                    '<td class="small text-danger" style="max-width: 240px; word-break: break-word;">' +
+                        (errMsg ? api.escapeHtml(errMsg) : '<span class="text-body-secondary">-</span>') +
+                    '</td>' +
+                '</tr>'
+            );
+        }).join('');
+
+        if (paginationWrap && pageInfoEl && prevBtn && nextBtn) {
+            if (total > KOHA_RUNS_LIMIT) {
+                paginationWrap.classList.remove('d-none');
+                const startNum = offset + 1;
+                const endNum = Math.min(offset + items.length, total);
+                pageInfoEl.textContent = 'แสดง ' + fmtNumber(startNum) + ' - ' + fmtNumber(endNum) + ' จาก ' + fmtNumber(total) + ' รายการ';
+                prevBtn.disabled = offset <= 0;
+                nextBtn.disabled = offset + items.length >= total;
+            } else {
+                paginationWrap.classList.add('d-none');
+            }
+        }
+    }
+
+    async function handleCopyKohaCron() {
+        const snippetEl = document.getElementById('kohaCronSnippet');
+        if (!snippetEl) return;
+        const text = (snippetEl.textContent || '').trim();
+        if (!text) return;
+
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const tmp = document.createElement('textarea');
+                tmp.value = text;
+                tmp.setAttribute('readonly', '');
+                tmp.style.position = 'absolute';
+                tmp.style.left = '-9999px';
+                document.body.appendChild(tmp);
+                tmp.select();
+                document.execCommand('copy');
+                document.body.removeChild(tmp);
+            }
+            api.toast('คัดลอกคำสั่ง crontab เรียบร้อยแล้ว', 'success');
+        } catch (_) {
+            api.toast('ไม่สามารถคัดลอกได้ กรุณาคัดลอกด้วยตนเอง', 'warning');
+        }
+    }
+
+    // =========================================================================
+    // 8. Admin Community Page (Review Moderation + Library News Manager)
+    // =========================================================================
+    function initAdminCommunityPage() {
+        const refreshBtn = document.getElementById('btnRefreshCommunity');
+        const statusFilter = document.getElementById('adminReviewStatusFilter');
+        const newsForm = document.getElementById('adminNewsCreateForm');
+
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', function () {
+                loadAdminReviews();
+                loadAdminNews();
+            });
+        }
+
+        if (statusFilter) {
+            statusFilter.addEventListener('change', loadAdminReviews);
+        }
+
+        if (newsForm) {
+            newsForm.addEventListener('submit', handleCreateAdminNews);
+        }
+
+        loadAdminReviews();
+        loadAdminNews();
+    }
+
+    async function loadAdminReviews() {
+        const tbody = document.getElementById('adminReviewsTbody');
+        const statusFilter = document.getElementById('adminReviewStatusFilter');
+        const pendingBadge = document.getElementById('adminPendingReviewsBadge');
+        if (!tbody) return;
+
+        const status = statusFilter ? statusFilter.value : 'pending';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-body-secondary py-4">กำลังโหลดรายการรีวิว...</td></tr>';
+
+        try {
+            const params = status && status !== 'all' ? { status: status } : { status: 'all' };
+            const res = await api.get('/api/v1/admin/reviews', params, { silent: true });
+            const d = (res && res.data) || {};
+            const items = Array.isArray(d.items) ? d.items : (Array.isArray(d.reviews) ? d.reviews : (Array.isArray(d) ? d : []));
+
+            if (pendingBadge) {
+                const pendingCount = d.pending_count !== undefined
+                    ? Number(d.pending_count)
+                    : (status === 'pending' ? items.length : 0);
+                if (pendingCount > 0) {
+                    pendingBadge.textContent = String(pendingCount);
+                    pendingBadge.classList.remove('d-none');
+                } else if (status === 'pending') {
+                    pendingBadge.classList.add('d-none');
+                }
+            }
+
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-body-secondary py-4">ไม่พบรายการรีวิวตามตัวกรองที่เลือก</td></tr>';
+                return;
+            }
+
+            const statusBadgeMap = {
+                pending: '<span class="badge text-bg-warning text-dark">Pending</span>',
+                approved: '<span class="badge text-bg-success">Approved</span>',
+                rejected: '<span class="badge text-bg-danger">Rejected</span>',
+            };
+
+            tbody.innerHTML = '';
+            items.forEach(function (rev) {
+                const revId = Number(rev.id || 0);
+                const biblioId = Number(rev.biblio_id || 0);
+                const st = String(rev.status || 'pending').toLowerCase();
+                const ratingNum = Math.max(0, Math.min(5, Math.round(Number(rev.rating || 0))));
+                let stars = '';
+                for (let i = 1; i <= 5; i++) {
+                    stars += '<i class="bi ' + (i <= ratingNum ? 'bi-star-fill text-warning' : 'bi-star text-body-secondary') + '"></i>';
+                }
+
+                const tr = document.createElement('tr');
+                tr.innerHTML =
+                    '<td>' +
+                        (biblioId > 0
+                            ? '<a href="' + api.escapeHtml(api.url('/books/' + biblioId)) + '" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-none">' + api.escapeHtml(rev.book_title || ('Biblio #' + biblioId)) + '</a>'
+                            : api.escapeHtml(rev.book_title || '—')) +
+                    '</td>' +
+                    '<td>' + api.escapeHtml(rev.reviewer_name || rev.full_name || rev.username || '—') + '</td>' +
+                    '<td class="text-nowrap">' + stars + '</td>' +
+                    '<td style="max-width: 320px; white-space: pre-line; word-break: break-word;">' + api.escapeHtml(rev.review_text || '') + '</td>' +
+                    '<td>' + (statusBadgeMap[st] || '<span class="badge text-bg-secondary">' + api.escapeHtml(st) + '</span>') + '</td>' +
+                    '<td class="text-body-secondary text-nowrap">' + api.escapeHtml(rev.created_at ? String(rev.created_at).slice(0, 10) : '—') + '</td>' +
+                    '<td class="text-end text-nowrap">' +
+                        '<div class="btn-group btn-group-sm">' +
+                            '<button type="button" class="btn btn-outline-success" data-review-action="approved" data-review-id="' + revId + '"' + (st === 'approved' ? ' disabled' : '') + ' title="อนุมัติ"><i class="bi bi-check-lg"></i> อนุมัติ</button>' +
+                            '<button type="button" class="btn btn-outline-danger" data-review-action="rejected" data-review-id="' + revId + '"' + (st === 'rejected' ? ' disabled' : '') + ' title="ไม่อนุมัติ"><i class="bi bi-x-lg"></i> ปฏิเสธ</button>' +
+                        '</div>' +
+                    '</td>';
+                tbody.appendChild(tr);
+            });
+
+            tbody.querySelectorAll('[data-review-action]').forEach(function (btn) {
+                btn.addEventListener('click', async function () {
+                    const id = btn.getAttribute('data-review-id');
+                    const nextStatus = btn.getAttribute('data-review-action');
+                    if (!id || !nextStatus) return;
+                    btn.disabled = true;
+                    try {
+                        await api.patch('/api/v1/admin/reviews/' + encodeURIComponent(id), { status: nextStatus });
+                        api.toast(nextStatus === 'approved' ? 'อนุมัติรีวิวเรียบร้อยแล้ว' : 'ปฏิเสธรีวิวเรียบร้อยแล้ว', 'success');
+                        loadAdminReviews();
+                    } catch (_) {
+                        btn.disabled = false;
+                    }
+                });
+            });
+        } catch (_) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">ไม่สามารถโหลดรายการรีวิวได้</td></tr>';
+        }
+    }
+
+    async function loadAdminNews() {
+        const tbody = document.getElementById('adminNewsTbody');
+        const countBadge = document.getElementById('adminNewsCountBadge');
+        if (!tbody) return;
+
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-body-secondary py-4">กำลังโหลดรายการข่าว...</td></tr>';
+
+        try {
+            const res = await api.get('/api/v1/admin/news', null, { silent: true });
+            const d = (res && res.data) || {};
+            const items = Array.isArray(d.items) ? d.items : (Array.isArray(d.news) ? d.news : (Array.isArray(d) ? d : []));
+
+            if (countBadge) {
+                countBadge.textContent = String(items.length);
+            }
+
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-body-secondary py-4">ยังไม่มีข่าวประชาสัมพันธ์ในระบบ</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = '';
+            items.forEach(function (item) {
+                const newsId = Number(item.id || 0);
+                const isPinned = Boolean(Number(item.is_pinned || 0));
+                const isPublished = Boolean(Number(item.is_published || 0));
+
+                const tr = document.createElement('tr');
+                tr.innerHTML =
+                    '<td>' +
+                        '<div class="fw-semibold">' + api.escapeHtml(item.title_th || '—') + '</div>' +
+                        (item.title_en ? '<div class="text-body-secondary" style="font-size:0.75rem;">' + api.escapeHtml(item.title_en) + '</div>' : '') +
+                        (item.created_at ? '<div class="text-body-secondary" style="font-size:0.7rem;">' + api.escapeHtml(String(item.created_at).slice(0, 10)) + '</div>' : '') +
+                    '</td>' +
+                    '<td><span class="badge text-bg-light border text-body">' + api.escapeHtml(item.category || 'general') + '</span></td>' +
+                    '<td>' +
+                        '<div class="d-flex flex-column gap-1 align-items-start">' +
+                            (isPublished
+                                ? '<span class="badge text-bg-success">Published</span>'
+                                : '<span class="badge text-bg-secondary">Draft</span>') +
+                            (isPinned
+                                ? '<span class="badge text-bg-primary"><i class="bi bi-pin-angle-fill me-1"></i>Pinned</span>'
+                                : '') +
+                        '</div>' +
+                    '</td>' +
+                    '<td class="text-end text-nowrap">' +
+                        '<div class="btn-group btn-group-sm">' +
+                            '<button type="button" class="btn ' + (isPinned ? 'btn-primary' : 'btn-outline-secondary') + '" data-news-toggle="pin" data-news-id="' + newsId + '" data-next-val="' + (isPinned ? '0' : '1') + '" title="ปักหมุด/เลิกปักหมุด"><i class="bi bi-pin-angle"></i></button>' +
+                            '<button type="button" class="btn ' + (isPublished ? 'btn-outline-warning' : 'btn-outline-success') + '" data-news-toggle="publish" data-news-id="' + newsId + '" data-next-val="' + (isPublished ? '0' : '1') + '" title="' + (isPublished ? 'ซ่อนข่าว' : 'เผยแพร่') + '"><i class="bi ' + (isPublished ? 'bi-eye-slash' : 'bi-eye') + '"></i></button>' +
+                            '<button type="button" class="btn btn-outline-danger" data-news-delete="' + newsId + '" title="ลบข่าว"><i class="bi bi-trash"></i></button>' +
+                        '</div>' +
+                    '</td>';
+                tbody.appendChild(tr);
+            });
+
+            tbody.querySelectorAll('[data-news-toggle]').forEach(function (btn) {
+                btn.addEventListener('click', async function () {
+                    const id = btn.getAttribute('data-news-id');
+                    const mode = btn.getAttribute('data-news-toggle');
+                    const nextVal = btn.getAttribute('data-next-val') === '1';
+                    if (!id) return;
+                    btn.disabled = true;
+                    try {
+                        const payload = mode === 'pin' ? { is_pinned: nextVal } : { is_published: nextVal };
+                        await api.patch('/api/v1/admin/news/' + encodeURIComponent(id), payload);
+                        api.toast('อัปเดตสถานะข่าวเรียบร้อยแล้ว', 'success');
+                        loadAdminNews();
+                    } catch (_) {
+                        btn.disabled = false;
+                    }
+                });
+            });
+
+            tbody.querySelectorAll('[data-news-delete]').forEach(function (btn) {
+                btn.addEventListener('click', async function () {
+                    const id = btn.getAttribute('data-news-delete');
+                    if (!id) return;
+                    let confirmed = true;
+                    if (window.Swal && typeof window.Swal.fire === 'function') {
+                        const result = await window.Swal.fire({
+                            icon: 'warning',
+                            title: 'ยืนยันการลบข่าว?',
+                            text: 'ข่าวนี้จะถูกลบออกจากระบบอย่างถาวร',
+                            showCancelButton: true,
+                            confirmButtonText: 'ลบข่าว',
+                            cancelButtonText: 'ยกเลิก',
+                            confirmButtonColor: '#dc2626',
+                        });
+                        confirmed = Boolean(result && result.isConfirmed);
+                    }
+                    if (!confirmed) return;
+
+                    btn.disabled = true;
+                    try {
+                        await api.delete('/api/v1/admin/news/' + encodeURIComponent(id));
+                        api.toast('ลบข่าวประชาสัมพันธ์เรียบร้อยแล้ว', 'success');
+                        loadAdminNews();
+                    } catch (_) {
+                        btn.disabled = false;
+                    }
+                });
+            });
+        } catch (_) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger py-4">ไม่สามารถโหลดรายการข่าวได้</td></tr>';
+        }
+    }
+
+    async function handleCreateAdminNews(e) {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const submitBtn = document.getElementById('adminNewsCreateSubmitBtn');
+        const titleTh = (document.getElementById('newsTitleTh')?.value || '').trim();
+        const titleEn = (document.getElementById('newsTitleEn')?.value || '').trim();
+        const bodyTh = (document.getElementById('newsBodyTh')?.value || '').trim();
+        const bodyEn = (document.getElementById('newsBodyEn')?.value || '').trim();
+        const category = (document.getElementById('newsCategory')?.value || 'announcement').trim();
+        const isPinned = Boolean(document.getElementById('newsIsPinned')?.checked);
+        const isPublished = Boolean(document.getElementById('newsIsPublished')?.checked);
+
+        if (!titleTh || !bodyTh) {
+            api.toast('กรุณากรอกหัวข้อและเนื้อหาภาษาไทย', 'warning');
+            return;
+        }
+
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+            await api.post('/api/v1/admin/news', {
+                title_th: titleTh,
+                title_en: titleEn,
+                body_th: bodyTh,
+                body_en: bodyEn,
+                category: category,
+                is_pinned: isPinned,
+                is_published: isPublished,
+            });
+            api.toast('สร้างข่าวประชาสัมพันธ์เรียบร้อยแล้ว', 'success');
+            form.reset();
+            const pubCheck = document.getElementById('newsIsPublished');
+            if (pubCheck) pubCheck.checked = true;
+            loadAdminNews();
+        } catch (_) {
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    }
+
     function init() {
         const root = document.getElementById('adminPageRoot');
         if (!root) return;
         const page = root.getAttribute('data-admin-page') || '';
         if (page === 'dashboard') initDashboardPage();
         else if (page === 'marc-import') initMarcImportPage();
+        else if (page === 'koha-sync') initKohaSyncPage();
         else if (page === 'ai-training') initAiTrainingPage();
         else if (page === 'zero-results') initZeroResultsPage();
+        else if (page === 'community') initAdminCommunityPage();
         else if (page === 'users') initUsersPage();
         else if (page === 'system') initSystemPage();
     }

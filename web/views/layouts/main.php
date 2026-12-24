@@ -11,6 +11,8 @@ declare(strict_types=1);
  * @var string $baseUrl
  * @var array<string, mixed>|null $user
  * @var string $activeNav
+ * @var string|null $locale
+ * @var callable(string): string|null $t
  * @var list<string> $extraStyles
  * @var list<string> $extraExternalScripts
  * @var list<string> $extraScripts
@@ -21,6 +23,15 @@ $base = rtrim($baseUrl ?? '', '/');
 $currentUser = is_array($user ?? null) ? $user : null;
 $userRole = $currentUser !== null ? (string) ($currentUser['role'] ?? 'member') : 'guest';
 $active = (string) ($activeNav ?? 'home');
+$activeLocale = strtolower((string) ($locale ?? 'th')) === 'en' ? 'en' : 'th';
+$tFn = is_callable($t ?? null) ? $t : static fn (string $k): string => $k;
+$tr = static function (string $key, string $fallbackTh, string $fallbackEn) use ($tFn, $activeLocale): string {
+    $translated = (string) $tFn($key);
+    if ($translated !== '' && $translated !== $key) {
+        return $translated;
+    }
+    return $activeLocale === 'en' ? $fallbackEn : $fallbackTh;
+};
 $styles = is_array($extraStyles ?? null) ? $extraStyles : [];
 $externalScripts = is_array($extraExternalScripts ?? null) ? $extraExternalScripts : [];
 $scripts = is_array($extraScripts ?? null) ? $extraScripts : [];
@@ -46,7 +57,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="th" data-bs-theme="light">
+<html lang="<?= $e($activeLocale) ?>" data-bs-theme="light">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -102,49 +113,69 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                 <ul class="navbar-nav me-auto mb-2 mb-xl-0 ms-xl-3 gap-1">
                     <li class="nav-item">
                         <a class="nav-link opac-nav-link <?= $active === 'home' ? 'active' : '' ?>" href="<?= $e($base . '/') ?>">
-                            <i class="bi bi-search"></i><span>สืบค้น</span>
+                            <i class="bi bi-search"></i><span><?= $e($tr('nav.search', 'สืบค้น', 'Search')) ?></span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link opac-nav-link <?= ($active === 'course_reserves' || $active === 'course-reserves') ? 'active' : '' ?>" href="<?= $e($base . '/course-reserves') ?>">
+                            <i class="bi bi-mortarboard"></i><span><?= $e($tr('nav.course_reserves', 'หนังสือสำรองรายวิชา', 'Course Reserves')) ?></span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link opac-nav-link <?= $active === 'serials' ? 'active' : '' ?>" href="<?= $e($base . '/serials') ?>">
+                            <i class="bi bi-journals"></i><span><?= $e($tr('nav.serials', 'วารสาร', 'Serials')) ?></span>
                         </a>
                     </li>
                     <?php if ($currentUser !== null): ?>
                         <li class="nav-item">
                             <a class="nav-link opac-nav-link <?= $active === 'member' ? 'active' : '' ?>" href="<?= $e($base . '/member/dashboard') ?>">
-                                <i class="bi bi-stars"></i><span>แนะนำสำหรับคุณ</span>
+                                <i class="bi bi-stars"></i><span><?= $e($tr('nav.recommended', 'แนะนำสำหรับคุณ', 'For You')) ?></span>
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link opac-nav-link <?= $active === 'checkouts' ? 'active' : '' ?>" href="<?= $e($base . '/member/checkouts') ?>">
-                                <i class="bi bi-journal-bookmark-fill"></i><span>กำลังยืม</span>
+                            <a class="nav-link opac-nav-link <?= ($active === 'lists' || $active === 'reading_lists') ? 'active' : '' ?>" href="<?= $e($base . '/member/lists') ?>">
+                                <i class="bi bi-collection"></i><span><?= $e($tr('nav.reading_lists', 'รายการอ่าน', 'Reading Lists')) ?></span>
                             </a>
                         </li>
                         <li class="nav-item">
                             <a class="nav-link opac-nav-link <?= $active === 'bookmarks' ? 'active' : '' ?>" href="<?= $e($base . '/member/bookmarks') ?>">
-                                <i class="bi bi-bookmark-heart"></i><span>ที่บันทึก</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link opac-nav-link <?= $active === 'interests' ? 'active' : '' ?>" href="<?= $e($base . '/member/interests') ?>">
-                                <i class="bi bi-tags"></i><span>ความสนใจ</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link opac-nav-link <?= $active === 'history' ? 'active' : '' ?>" href="<?= $e($base . '/member/history') ?>">
-                                <i class="bi bi-clock-history"></i><span>ประวัติค้นหา</span>
+                                <i class="bi bi-bookmark-heart"></i><span><?= $e($tr('nav.bookmarks', 'ที่บันทึก', 'Bookmarks')) ?></span>
                             </a>
                         </li>
                     <?php endif; ?>
                     <?php if ($userRole === 'admin'): ?>
                         <li class="nav-item">
                             <a class="nav-link opac-nav-link <?= $active === 'admin' ? 'active' : '' ?>" href="<?= $e($base . '/admin/dashboard') ?>">
-                                <i class="bi bi-speedometer2"></i><span>ผู้ดูแลระบบ</span>
+                                <i class="bi bi-speedometer2"></i><span><?= $e($tr('nav.admin', 'ผู้ดูแลระบบ', 'Admin')) ?></span>
                             </a>
                         </li>
                     <?php endif; ?>
                 </ul>
 
                 <div class="d-flex align-items-center gap-2 flex-nowrap mt-2 mt-xl-0">
-                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 text-nowrap" data-bs-toggle="offcanvas" data-bs-target="#opacAiChatDrawer" aria-controls="opacAiChatDrawer">
-                        <i class="bi bi-chat-dots-fill me-1"></i>ผู้ช่วย AI
+                    <button
+                        type="button"
+                        id="opacCartNavBtn"
+                        class="btn btn-outline-secondary btn-sm rounded-pill px-2 px-sm-3 position-relative text-nowrap"
+                        data-bs-toggle="offcanvas"
+                        data-bs-target="#opacBookCartDrawer"
+                        aria-controls="opacBookCartDrawer"
+                        title="<?= $e($tr('cart.title', 'ตะกร้าหนังสือ (Book Cart)', 'Book Cart')) ?>"
+                        aria-label="<?= $e($tr('cart.title', 'ตะกร้าหนังสือ', 'Book Cart')) ?>"
+                    >
+                        <i class="bi bi-cart3"></i><span class="d-none d-md-inline ms-1"><?= $e($tr('nav.cart', 'ตะกร้า', 'Cart')) ?></span>
+                        <span id="opacCartBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary d-none" style="font-size: 0.65rem;">0</span>
                     </button>
+
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 text-nowrap" data-bs-toggle="offcanvas" data-bs-target="#opacAiChatDrawer" aria-controls="opacAiChatDrawer">
+                        <i class="bi bi-chat-dots-fill me-1"></i><?= $e($tr('nav.ai_assistant', 'ผู้ช่วย AI', 'AI Assistant')) ?>
+                    </button>
+
+                    <!-- TH / EN Language Switcher -->
+                    <div class="btn-group btn-group-sm" role="group" id="opacLocaleSwitcher" aria-label="<?= $e($tr('nav.language', 'สลับภาษา', 'Switch language')) ?>">
+                        <button type="button" class="btn <?= $activeLocale === 'th' ? 'btn-primary' : 'btn-outline-secondary' ?> px-2" data-set-locale="th" aria-pressed="<?= $activeLocale === 'th' ? 'true' : 'false' ?>">TH</button>
+                        <button type="button" class="btn <?= $activeLocale === 'en' ? 'btn-primary' : 'btn-outline-secondary' ?> px-2" data-set-locale="en" aria-pressed="<?= $activeLocale === 'en' ? 'true' : 'false' ?>">EN</button>
+                    </div>
 
                     <?php if ($currentUser !== null): ?>
                         <!-- Member Notification Bell Dropdown -->
@@ -204,6 +235,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/dashboard') ?>"><i class="bi bi-grid me-2"></i>พอร์ทัลสมาชิก</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/checkouts') ?>"><i class="bi bi-journal-bookmark-fill me-2"></i>หนังสือที่กำลังยืม &amp; Renew</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/holds') ?>"><i class="bi bi-calendar-check me-2"></i>รายการจองของฉัน (Koha)</a></li>
+                                <li><a class="dropdown-item" href="<?= $e($base . '/member/lists') ?>"><i class="bi bi-collection me-2"></i>รายการอ่าน (Reading Lists)</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/bookmarks') ?>"><i class="bi bi-bookmark-heart me-2"></i>หนังสือที่บันทึก</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/interests') ?>"><i class="bi bi-tags me-2"></i>หัวข้อที่สนใจ</a></li>
                                 <li><a class="dropdown-item" href="<?= $e($base . '/member/history') ?>"><i class="bi bi-clock-history me-2"></i>ประวัติการค้นหา</a></li>
@@ -220,7 +252,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                         </div>
                     <?php else: ?>
                         <a href="<?= $e($base . '/login') ?>" class="btn btn-primary btn-sm rounded-pill px-3 text-nowrap <?= $active === 'login' ? 'active' : '' ?>">
-                            <i class="bi bi-box-arrow-in-right me-1"></i>เข้าสู่ระบบ
+                            <i class="bi bi-box-arrow-in-right me-1"></i><?= $e($tr('nav.login', 'เข้าสู่ระบบ', 'Sign In')) ?>
                         </a>
                     <?php endif; ?>
                 </div>
@@ -239,10 +271,10 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
             <div class="row align-items-center gy-2">
                 <div class="col-md-7">
                     <div class="fw-semibold text-body">AI-Powered Library Discovery &amp; Recommendation System</div>
-                    <div class="small">ระบบสืบค้นทรัพยากรสารสนเทศอัจฉริยะ (Hybrid Semantic + FULLTEXT Search &amp; Strict Catalog RAG)</div>
+                    <div class="small"><?= $e($tr('footer.subtitle', 'ระบบสืบค้นทรัพยากรสารสนเทศอัจฉริยะ (Hybrid Semantic + FULLTEXT Search & Strict Catalog RAG)', 'Intelligent Library Discovery System (Hybrid Semantic + FULLTEXT Search & Strict Catalog RAG)')) ?></div>
                 </div>
                 <div class="col-md-5 text-md-end small">
-                    <span>อ้างอิงเฉพาะฐานข้อมูลบรรณานุกรมห้องสมุดจริง 100%</span>
+                    <span><?= $e($tr('footer.note', 'อ้างอิงเฉพาะฐานข้อมูลบรรณานุกรมห้องสมุดจริง 100%', '100% grounded in verified library catalog records')) ?></span>
                 </div>
             </div>
         </div>
@@ -251,7 +283,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     <!-- Floating AI Chat Drawer Trigger -->
     <button type="button" class="btn btn-primary opac-ai-fab" data-bs-toggle="offcanvas" data-bs-target="#opacAiChatDrawer" aria-controls="opacAiChatDrawer">
         <i class="bi bi-stars"></i>
-        <span>ถามผู้ช่วย AI</span>
+        <span><?= $e($tr('ai.fab', 'ถามผู้ช่วย AI', 'Ask AI Librarian')) ?></span>
     </button>
 
     <!-- AI Chat Offcanvas Drawer -->
@@ -294,6 +326,94 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Book Cart Offcanvas Drawer -->
+    <div class="offcanvas offcanvas-end opac-cart-drawer" tabindex="-1" id="opacBookCartDrawer" aria-labelledby="opacBookCartDrawerLabel">
+        <div class="offcanvas-header border-bottom">
+            <div>
+                <h5 class="offcanvas-title fw-bold mb-0 d-flex align-items-center gap-2" id="opacBookCartDrawerLabel">
+                    <i class="bi bi-cart3 text-primary"></i>
+                    <span><?= $e($tr('cart.title', 'ตะกร้าหนังสือ (Book Cart)', 'Book Cart')) ?></span>
+                </h5>
+                <div class="text-body-secondary" style="font-size: 0.78rem;">
+                    <?= $e($tr('cart.selected_prefix', 'เลือกไว้ทั้งหมด', 'Selected')) ?> <span id="opacCartCountLabel">0</span> <?= $e($tr('cart.selected_suffix', 'รายการ (บันทึกในเบราว์เซอร์)', 'items (saved locally)')) ?>
+                </div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="ปิด"></button>
+        </div>
+        <div class="offcanvas-body d-flex flex-column p-0">
+            <div id="opacCartItemsList" class="list-group list-group-flush flex-grow-1 overflow-auto"></div>
+            <div id="opacCartDrawerFooter" class="p-3 border-top bg-body d-none">
+                <div class="d-grid gap-2">
+                    <button type="button" id="opacCartExportModalBtn" class="btn btn-primary btn-sm fw-semibold">
+                        <i class="bi bi-quote me-1"></i>ส่งออกบรรณานุกรม (APA / MLA / Chicago / IEEE)
+                    </button>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="ดาวน์โหลดไฟล์บรรณานุกรม">
+                        <button type="button" id="opacCartExportBibtexBtn" class="btn btn-outline-primary">
+                            <i class="bi bi-download me-1"></i>BibTeX (.bib)
+                        </button>
+                        <button type="button" id="opacCartExportRisBtn" class="btn btn-outline-primary">
+                            <i class="bi bi-download me-1"></i>RIS (.ris)
+                        </button>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" id="opacCartPrintBtn" class="btn btn-outline-secondary btn-sm flex-grow-1">
+                            <i class="bi bi-printer me-1"></i>พิมพ์รายการ
+                        </button>
+                        <button type="button" id="opacCartClearBtn" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-trash me-1"></i>ล้างตะกร้า
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reusable Batch Citation Export Modal -->
+    <div class="modal fade" id="opacBatchCitationModal" tabindex="-1" aria-labelledby="opacBatchCitationModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="opacBatchCitationModalLabel">ส่งออกบรรณานุกรมทั้งหมด</h5>
+                        <div id="opacBatchCitationCount" class="small text-body-secondary"></div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="opacBatchCitationFormat" class="form-label small fw-semibold mb-0">รูปแบบการอ้างอิง:</label>
+                            <select id="opacBatchCitationFormat" class="form-select form-select-sm" style="width: auto;">
+                                <option value="apa">APA 7th</option>
+                                <option value="mla">MLA 9th</option>
+                                <option value="chicago">Chicago</option>
+                                <option value="ieee">IEEE</option>
+                            </select>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" id="opacBatchCitationCopyBtn" class="btn btn-primary btn-sm">
+                                <i class="bi bi-clipboard-check me-1"></i>คัดลอกทั้งหมด
+                            </button>
+                            <button type="button" id="opacBatchCitationBibBtn" class="btn btn-outline-secondary btn-sm">
+                                <i class="bi bi-download me-1"></i>BibTeX (.bib)
+                            </button>
+                            <button type="button" id="opacBatchCitationRisBtn" class="btn btn-outline-secondary btn-sm">
+                                <i class="bi bi-download me-1"></i>RIS (.ris)
+                            </button>
+                        </div>
+                    </div>
+                    <div id="opacBatchCitationLoading" class="d-none small text-body-secondary mb-2">
+                        <span class="spinner-border spinner-border-sm text-primary me-1" role="status"></span>กำลังสร้างรายการบรรณานุกรม...
+                    </div>
+                    <textarea id="opacBatchCitationOutput" class="form-control font-monospace small" rows="10" readonly aria-label="ผลลัพธ์บรรณานุกรม"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ปิด</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -412,6 +532,10 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     <script src="<?= $e($base . '/assets/js/api.js') ?>"></script>
     <script src="<?= $e($base . '/assets/js/tracker.js') ?>"></script>
     <script src="<?= $e($base . '/assets/js/ai-chat.js') ?>"></script>
+    <script src="<?= $e($base . '/assets/js/academic-tools.js') ?>"></script>
+    <?php if ($active === 'home'): ?>
+        <script src="<?= $e($base . '/assets/js/discovery-hub.js') ?>"></script>
+    <?php endif; ?>
 
     <!-- Reusable Rating Modal, Member Notification Bell & PDPA Onboarding Logic -->
     <script>
@@ -618,6 +742,31 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                 });
 
                 bootstrap.Modal.getOrCreateInstance(onboardEl).show();
+            }
+
+            // 4. TH / EN Locale Switcher (CSRF-safe POST /api/v1/preferences/locale)
+            var localeSwitcher = document.getElementById('opacLocaleSwitcher');
+            if (localeSwitcher && api) {
+                localeSwitcher.querySelectorAll('[data-set-locale]').forEach(function (btn) {
+                    btn.addEventListener('click', async function () {
+                        var nextLocale = (btn.getAttribute('data-set-locale') || '').toLowerCase();
+                        var currentLocale = (document.documentElement.lang || 'th').toLowerCase();
+                        if ((nextLocale !== 'th' && nextLocale !== 'en') || nextLocale === currentLocale) {
+                            return;
+                        }
+                        localeSwitcher.querySelectorAll('[data-set-locale]').forEach(function (b) {
+                            b.disabled = true;
+                        });
+                        try {
+                            await api.post('/api/v1/preferences/locale', { locale: nextLocale });
+                            window.location.reload();
+                        } catch (_) {
+                            localeSwitcher.querySelectorAll('[data-set-locale]').forEach(function (b) {
+                                b.disabled = false;
+                            });
+                        }
+                    });
+                });
             }
         })();
     </script>

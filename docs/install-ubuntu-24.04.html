@@ -349,7 +349,7 @@
         <li><a class="sub" href="#webserver" onclick="selectTab('web', 'apache')">↳ 7A. แบบ Apache 2.4 + MySQL</a></li>
         <li><a class="sub" href="#webserver" onclick="selectTab('web', 'nginx')">↳ 7B. แบบ Nginx + PHP-FPM + MySQL</a></li>
         <li><a href="#ssl-fw">8. HTTPS (Let's Encrypt) &amp; Firewall</a></li>
-        <li><a href="#cron-admin">9. Cron Backup, Retrain &amp; ตั้ง Admin</a></li>
+        <li><a href="#cron-admin">9. Cron Backup, Koha Sync, Retrain &amp; ตั้ง Admin</a></li>
         <li><a href="#verify">10. ตรวจสอบระบบ &amp; แก้ปัญหาที่พบบ่อย</a></li>
         <li><a href="#docker-deploy">11. ติดตั้งทุกอย่างด้วย Docker Compose</a></li>
         <li><a href="#ai-brain-dev">12. การรัน Python &amp; พัฒนาสมอง AI</a></li>
@@ -431,6 +431,48 @@
           <strong>หลักความปลอดภัยของพอร์ตเครือข่าย (Ports)</strong>
           เปิดออกภายนอกเฉพาะพอร์ต <code>80</code> (Redirect ไป HTTPS) และ <code>443</code> (HTTPS) เท่านั้น ส่วนพอร์ต <code>3306</code> (MySQL), <code>8001</code> (Python AI), <code>6333</code> (Qdrant) และ <code>11434</code> (Ollama) ต้องผูกไว้ที่ <code>127.0.0.1</code> หรือ Private Network เท่านั้น
         </div>
+
+        <h3>ฟีเจอร์หลักทั้ง 3 เฟสใหม่ในระบบ (Academic Tools, Koha Auto-Sync &amp; UX Engagement)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>เฟส (Phase)</th>
+                <th>ความสามารถหลัก &amp; เส้นทาง (Routes / CLI)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Phase 1 — Academic &amp; Discovery Tools</strong></td>
+                <td>
+                  <strong>Citation Generator &amp; Export</strong> (APA 7th, MLA 9th, Chicago, IEEE, BibTeX, RIS ทั้งแบบรายเล่มและ Batch),
+                  <strong>Advanced Search</strong> (ค้นหาแยกฟิลด์ + Boolean <code>AND</code>/<code>OR</code>/<code>NOT</code> + ตัวกรอง Item Type / Branch / Shelving Location + Sort),
+                  <strong>Virtual Shelf Browser</strong> (ดูหนังสือข้างเคียงตามเลขเรียก),
+                  <strong>Reading Lists &amp; Book Cart</strong> (Public/Private พร้อมลิงก์แชร์ <code>/lists/{token}</code>),
+                  <strong>Course Reserves</strong> (<code>/course-reserves</code>) และ <strong>Serials Holdings</strong> (<code>/serials</code>)
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Phase 2 — Koha Auto-Sync</strong></td>
+                <td>
+                  ซิงก์บรรณานุกรมอัตโนมัติแบบ Incremental ผ่าน <strong>Koha REST API</strong> หรือ <strong>OAI-PMH</strong> (ป้องกัน XXE/SSRF, รองรับ Soft-delete รายการที่ถูกลบ/ซ่อน และโหมด Dry Run),
+                  หน้าจัดการผู้ดูแลระบบ <code>/admin/koha-sync</code>,
+                  สคริปต์ CLI <code>web/scripts/koha_sync_cli.php</code> และ Cron Wrapper <code>scripts/cron-koha-sync.sh</code>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Phase 3 — UX &amp; Engagement</strong></td>
+                <td>
+                  <strong>Discovery Hub</strong> (New Arrivals, Popular Books, Library News),
+                  <strong>Multi-language UI</strong> (สลับภาษา TH / EN),
+                  <strong>Reader Reviews</strong> (พร้อมระบบ Admin Moderation) และ <strong>User Tags</strong>,
+                  <strong>Interactive SVG Shelf Map / Floor Guide</strong> (แผนผังชั้นวางหนังสือ),
+                  และหน้าจัดการชุมชนผู้ดูแลระบบ <code>/admin/community</code>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <!-- 2. Packages -->
@@ -471,7 +513,7 @@
               <tr>
                 <td><strong>ฐานข้อมูลหลัก</strong></td>
                 <td><code>mysql-server</code> (MySQL 8.0+)</td>
-                <td>เก็บข้อมูล 13 ตาราง (บรรณานุกรม, ผู้ใช้, Session, ประวัติค้นหา, Rating, Cache, Training Runs) + FULLTEXT Index</td>
+                <td>เก็บข้อมูลจาก Migration ทั้ง 5 ไฟล์ (<code>001</code>–<code>005</code>: บรรณานุกรม, ผู้ใช้, Koha Patron Link, Reading Lists/Reserves/Serials, Koha Auto-Sync, News/Reviews/Tags/Shelf Map, Cache, Training Runs) + FULLTEXT Index</td>
               </tr>
               <tr>
                 <td><strong>Python AI Runtime</strong></td>
@@ -576,8 +618,12 @@ SQL</code></pre>
 
 cd /var/www/opac
 
-# รัน MySQL Schema Migration (Idempotent - รันซ้ำได้ปลอดภัย ครบทั้ง 13 ตาราง)
+# รัน MySQL Schema Migrations ทั้ง 5 ไฟล์ตามลำดับ (Idempotent - รันซ้ำได้ปลอดภัย)
 mysql -h 127.0.0.1 -u opac_user -p opac_ai &lt; database/migrations/001_init_schema.sql
+mysql -h 127.0.0.1 -u opac_user -p opac_ai &lt; database/migrations/002_add_koha_patron_link.sql
+mysql -h 127.0.0.1 -u opac_user -p opac_ai &lt; database/migrations/003_phase1_academic_tools.sql
+mysql -h 127.0.0.1 -u opac_user -p opac_ai &lt; database/migrations/004_phase2_koha_auto_sync.sql
+mysql -h 127.0.0.1 -u opac_user -p opac_ai &lt; database/migrations/005_phase3_ux_engagement.sql
 
 # ติดตั้ง Composer autoloader (Production mode)
 composer install --working-dir=/var/www/opac/web --no-dev --optimize-autoloader</code></pre>
@@ -1133,17 +1179,32 @@ sudo certbot --nginx -d opac.university.ac.th --redirect --hsts</code></pre>
 
       <!-- 9. Cron, Backup & Admin -->
       <section class="card" id="cron-admin">
-        <h2><span class="step-num">9</span> ตั้งเวลา Backup, AI Auto-Retrain และกำหนดสิทธิ์ Admin</h2>
+        <h2><span class="step-num">9</span> ตั้งเวลา Backup, Koha Auto-Sync, AI Auto-Retrain และกำหนดสิทธิ์ Admin</h2>
 
-        <h3>9.1 ตั้ง Cron Job (Backup รายวัน + Retrain LightGBM รายสัปดาห์)</h3>
-        <pre><button class="copy-btn" onclick="copyCode(this)">คัดลอก</button><code>sudo crontab -e
+        <h3>9.1 ตั้ง Cron Job (Backup รายวัน + Koha Auto-Sync ทุก 6 ชม. + Retrain LightGBM รายสัปดาห์)</h3>
+        <pre><button class="copy-btn" onclick="copyCode(this)">คัดลอก</button><code>sudo chmod +x /var/www/opac/scripts/backup.sh \
+              /var/www/opac/scripts/cron-koha-sync.sh \
+              /var/www/opac/scripts/cron-retrain.sh
 
-# เพิ่ม 2 บรรทัดนี้ลงใน crontab:
+sudo crontab -e
+
+# เพิ่ม 3 บรรทัดนี้ลงใน crontab:
 # 1) สำรองฐานข้อมูล MySQL + Qdrant Snapshot ทุกวัน เวลา 02:00 น.
 0 2 * * * /var/www/opac/scripts/backup.sh &gt;&gt; /var/log/opac-backup.log 2&gt;&amp;1
 
-# 2) เทรนโมเดล LightGBM Re-ranker เวอร์ชันใหม่ทุกวันอาทิตย์ เวลา 03:30 น.
+# 2) ซิงก์บรรณานุกรมจาก Koha อัตโนมัติแบบ Incremental ทุก 6 ชั่วโมง (REST API / OAI-PMH)
+0 */6 * * * /var/www/opac/scripts/cron-koha-sync.sh &gt;&gt; /var/log/opac-koha-sync.log 2&gt;&amp;1
+
+# 3) เทรนโมเดล LightGBM Re-ranker เวอร์ชันใหม่ทุกวันอาทิตย์ เวลา 03:30 น.
 30 3 * * 0 /var/www/opac/scripts/cron-retrain.sh &gt;&gt; /var/log/opac-retrain.log 2&gt;&amp;1</code></pre>
+
+        <div class="callout">
+          <strong>ทดสอบ Koha Auto-Sync ผ่าน CLI ด้วยตนเอง (Dry Run / Manual)</strong>
+          สามารถสั่งรันสคริปต์ CLI โดยตรงเพื่อทดสอบก่อนเปิดใช้งานจริงบน Cron:
+          <code>php /var/www/opac/web/scripts/koha_sync_cli.php --force --dry-run</code> หรือระบุโหมดและวันที่เริ่มต้น เช่น
+          <code>php /var/www/opac/web/scripts/koha_sync_cli.php --force --mode=koha_rest --since=2025-01-01</code>
+          และสามารถตั้งค่า/ดูประวัติผ่านหน้าเว็บได้ที่ <code>/admin/koha-sync</code> รวมถึงจัดการรีวิว/แท็ก/ข่าวสารห้องสมุดได้ที่ <code>/admin/community</code>
+        </div>
 
         <h3>9.2 ตั้งค่าผู้ดูแลระบบ (Admin) คนแรก</h3>
         <ol>

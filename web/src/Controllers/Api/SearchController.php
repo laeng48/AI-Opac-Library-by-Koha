@@ -48,27 +48,64 @@ final class SearchController
         $availableOnly = isset($query['available_only'])
             && in_array(strtolower((string) $query['available_only']), ['1', 'true', 'yes'], true);
 
+        $itemType = isset($query['item_type']) && trim((string) $query['item_type']) !== ''
+            ? trim((string) $query['item_type'])
+            : null;
+        $branch = isset($query['branch']) && trim((string) $query['branch']) !== ''
+            ? trim((string) $query['branch'])
+            : null;
+        $location = isset($query['location']) && trim((string) $query['location']) !== ''
+            ? trim((string) $query['location'])
+            : null;
+
+        $allowedSorts = ['relevance', 'newest', 'year_desc', 'year_asc', 'title_asc', 'rating_desc'];
+        $rawSort = isset($query['sort']) ? strtolower(trim((string) $query['sort'])) : 'relevance';
+        $sort = in_array($rawSort, $allowedSorts, true) ? $rawSort : 'relevance';
+
+        $allowedFields = ['all', 'title', 'author', 'subject', 'isbn', 'call_number'];
+        $rawAdvField = isset($query['adv_field']) ? strtolower(trim((string) $query['adv_field'])) : 'all';
+        $advField = in_array($rawAdvField, $allowedFields, true) ? $rawAdvField : 'all';
+
+        $allowedOps = ['AND', 'OR', 'NOT'];
+        $rawAdvOp = isset($query['adv_op']) ? strtoupper(trim((string) $query['adv_op'])) : 'AND';
+        $advOp = in_array($rawAdvOp, $allowedOps, true) ? $rawAdvOp : 'AND';
+
+        $advQ2 = isset($query['adv_q2']) ? trim((string) $query['adv_q2']) : '';
+        $rawAdvField2 = isset($query['adv_field2']) ? strtolower(trim((string) $query['adv_field2'])) : 'all';
+        $advField2 = in_array($rawAdvField2, $allowedFields, true) ? $rawAdvField2 : 'all';
+
         $filters = [
             'year_from' => $yearFrom,
             'year_to' => $yearTo,
             'lang' => $lang,
             'subject' => $subject,
             'available_only' => $availableOnly,
+            'item_type' => $itemType,
+            'branch' => $branch,
+            'location' => $location,
+            'sort' => $sort,
+            'adv_field' => $advField,
+            'adv_op' => $advOp,
+            'adv_q2' => $advQ2,
+            'adv_field2' => $advField2,
         ];
 
-        // 1. Fetch MySQL FULLTEXT / faceted keyword candidates
-        $candidateLimit = $q !== '' ? max(50, $limit * 2) : $limit;
-        $candidatePage = $q !== '' ? 1 : $page;
+        $isAdvancedSearch = ($advField !== 'all' && $q !== '') || $advQ2 !== '';
+
+        // 1. Fetch MySQL FULLTEXT / Advanced / faceted keyword candidates
+        $useHybridPath = $q !== '' && !$isAdvancedSearch;
+        $candidateLimit = $useHybridPath ? max(50, $limit * 2) : $limit;
+        $candidatePage = $useHybridPath ? 1 : $page;
         $mysqlResult = $this->biblioRepository->searchFulltext($q, $filters, $candidatePage, $candidateLimit);
 
         $searchMode = 'keyword_fallback';
-        $normalizedQuery = $q !== '' ? $q : null;
+        $normalizedQuery = $q !== '' ? $q : ($advQ2 !== '' ? $advQ2 : null);
         $fallbackReason = null;
         $items = [];
         $total = $mysqlResult['total'];
 
-        // 2. If query is non-empty, call Python AI Service for Hybrid Search (Qdrant + RRF + Re-ranker)
-        if ($q !== '') {
+        // 2. If simple non-empty query, call Python AI Service for Hybrid Search (Qdrant + RRF + Re-ranker)
+        if ($useHybridPath) {
             $keywordCandidates = [];
             foreach ($mysqlResult['items'] as $idx => $row) {
                 $keywordCandidates[] = [
@@ -114,12 +151,25 @@ final class SearchController
                     if (!isset($biblioMap[$bid])) {
                         continue;
                     }
-                    $formatted = $this->formatBiblio($biblioMap[$bid]);
+                    $row = $biblioMap[$bid];
+                    if ($itemType !== null && (string) ($row['item_type'] ?? '') !== $itemType) {
+                        continue;
+                    }
+                    if ($branch !== null && (string) ($row['branch_code'] ?? '') !== $branch) {
+                        continue;
+                    }
+                    if ($location !== null && (string) ($row['shelving_location'] ?? '') !== $location) {
+                        continue;
+                    }
+                    $formatted = $this->formatBiblio($row);
                     $formatted['scores'] = $scoreMap[$bid];
                     $items[] = $formatted;
                 }
 
-                $total = isset($aiRes['data']['total']) ? (int) $aiRes['data']['total'] : count($items);
+                $hasExtraFilter = $itemType !== null || $branch !== null || $location !== null;
+                $total = $hasExtraFilter
+                    ? count($items)
+                    : (isset($aiRes['data']['total']) ? (int) $aiRes['data']['total'] : count($items));
                 $normalizedQuery = is_string($aiRes['data']['normalized_query'] ?? null)
                     ? $aiRes['data']['normalized_query']
                     : $normalizedQuery;
@@ -141,32 +191,28 @@ final class SearchController
 
             // Attach calibrated Match Score (0-100%) + explainable match reasons for every candidate
             foreach ($items as $idx => $item) {
-                $items[$idx] = array_merge($item, $this->computeMatchMetrics($item, $q, $normalizedQuery, $searchMode));
+                $items[$idx] = array_merge($item, $this->computeMatchMetrics($item, $q, (string) $normalizedQuery, $searchMode));
             }
 
-            // Sort strictly by match_percent DESC (100% -> 0%), breaking ties by final_score, popularity, id
-            usort($items, static function (array $a, array $b): int {
-                $cmpPct = ((int) ($b['match_percent'] ?? 0)) <=> ((int) ($a['match_percent'] ?? 0));
-                if ($cmpPct !== 0) {
-                    return $cmpPct;
-                }
-                $cmpFinal = ((float) ($b['scores']['final_score'] ?? 0.0)) <=> ((float) ($a['scores']['final_score'] ?? 0.0));
-                if ($cmpFinal !== 0) {
-                    return $cmpFinal;
-                }
-                $cmpPop = ((float) ($b['popularity_score'] ?? 0.0)) <=> ((float) ($a['popularity_score'] ?? 0.0));
-                if ($cmpPop !== 0) {
-                    return $cmpPop;
-                }
-                return ((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0));
-            });
+            // Sort according to requested sort parameter
+            $this->sortSearchItems($items, $sort);
 
-            // Paginate after global percentage sorting
+            // Paginate after global sorting
             $offset = ($page - 1) * $limit;
             $items = array_values(array_slice($items, $offset, $limit));
         } else {
             foreach ($mysqlResult['items'] as $row) {
-                $items[] = $this->formatBiblio($row);
+                $formatted = $this->formatBiblio($row);
+                if ($q !== '') {
+                    $formatted['scores'] = [
+                        'rrf_score' => 0.0,
+                        'semantic_score' => 0.0,
+                        'keyword_score' => (float) ($row['relevance_score'] ?? 0.0),
+                        'final_score' => (float) ($row['relevance_score'] ?? 0.0),
+                    ];
+                    $formatted = array_merge($formatted, $this->computeMatchMetrics($formatted, $q, (string) ($normalizedQuery ?? $q), 'keyword_fallback'));
+                }
+                $items[] = $formatted;
             }
         }
 
@@ -678,6 +724,9 @@ final class SearchController
             'subjects' => is_array($subjects) ? $subjects : [],
             'abstract' => $row['abstract'] ?? null,
             'language' => $row['language'] ?? null,
+            'item_type' => $row['item_type'] ?? null,
+            'branch_code' => $row['branch_code'] ?? null,
+            'shelving_location' => $row['shelving_location'] ?? null,
             'cover_url' => $row['cover_url'] ?? null,
             'is_ebook' => $ebookLinks !== [],
             'ebook_links' => $ebookLinks,
@@ -865,5 +914,33 @@ final class SearchController
                 'quality' => $qualityPts,
             ],
         ];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $items
+     */
+    private function sortSearchItems(array &$items, string $sort): void
+    {
+        usort($items, static function (array $a, array $b) use ($sort): int {
+            return match ($sort) {
+                'newest' => ((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0)),
+                'year_desc' => (((int) ($b['pub_year'] ?? 0)) <=> ((int) ($a['pub_year'] ?? 0)))
+                    ?: (((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0))),
+                'year_asc' => (
+                    (($a['pub_year'] === null ? 1 : 0) <=> ($b['pub_year'] === null ? 1 : 0))
+                    ?: (((int) ($a['pub_year'] ?? 9999)) <=> ((int) ($b['pub_year'] ?? 9999)))
+                    ?: (((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0)))
+                ),
+                'title_asc' => strcasecmp((string) ($a['title'] ?? ''), (string) ($b['title'] ?? ''))
+                    ?: (((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0))),
+                'rating_desc' => (((float) ($b['avg_rating'] ?? 0.0)) <=> ((float) ($a['avg_rating'] ?? 0.0)))
+                    ?: (((int) ($b['rating_count'] ?? 0)) <=> ((int) ($a['rating_count'] ?? 0)))
+                    ?: (((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0))),
+                default => (((int) ($b['match_percent'] ?? 0)) <=> ((int) ($a['match_percent'] ?? 0)))
+                    ?: (((float) ($b['scores']['final_score'] ?? 0.0)) <=> ((float) ($a['scores']['final_score'] ?? 0.0)))
+                    ?: (((float) ($b['popularity_score'] ?? 0.0)) <=> ((float) ($a['popularity_score'] ?? 0.0)))
+                    ?: (((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0))),
+            };
+        });
     }
 }

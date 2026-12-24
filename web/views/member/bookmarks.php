@@ -20,9 +20,14 @@ $base = rtrim($baseUrl ?? '', '/');
                 จัดการรายการหนังสือโปรด พร้อมบันทึกโน้ตส่วนตัวเพื่อใช้อ้างอิงในการเรียนและทำวิจัย
             </p>
         </div>
-        <a href="<?= $e($base . '/') ?>" class="btn btn-outline-primary btn-sm rounded-pill px-3">
-            <i class="bi bi-search me-1"></i>ค้นหาหนังสือเพิ่มเติม
-        </a>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <button type="button" id="opacBookmarksExportBtn" class="btn btn-primary btn-sm rounded-pill px-3 d-none">
+                <i class="bi bi-quote me-1"></i>ส่งออกบรรณานุกรมทั้งหมด
+            </button>
+            <a href="<?= $e($base . '/') ?>" class="btn btn-outline-primary btn-sm rounded-pill px-3">
+                <i class="bi bi-search me-1"></i>ค้นหาหนังสือเพิ่มเติม
+            </a>
+        </div>
     </div>
 
     <div id="opacBookmarksGrid" class="row g-3" aria-live="polite">
@@ -39,6 +44,16 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!api) return;
 
     var grid = document.getElementById('opacBookmarksGrid');
+    var exportBtn = document.getElementById('opacBookmarksExportBtn');
+    var bookmarkBiblioIds = [];
+
+    if (exportBtn) {
+        exportBtn.addEventListener('click', function () {
+            if (window.OpacAcademic && typeof window.OpacAcademic.openBatchCitationModal === 'function') {
+                window.OpacAcademic.openBatchCitationModal(bookmarkBiblioIds, 'ส่งออกบรรณานุกรมจากหนังสือที่บันทึกไว้');
+            }
+        });
+    }
 
     async function loadBookmarks() {
         if (!grid) return;
@@ -46,6 +61,12 @@ document.addEventListener('DOMContentLoaded', function () {
             var res = await api.get('/api/v1/member/bookmarks', null, { silent: true });
             var d = res.data || {};
             var items = Array.isArray(d.items) ? d.items : (Array.isArray(d) ? d : []);
+            bookmarkBiblioIds = items
+                .map(function (it) { return Number(it.biblio_id || it.id || 0); })
+                .filter(function (n) { return n > 0; });
+            if (exportBtn) {
+                exportBtn.classList.toggle('d-none', bookmarkBiblioIds.length === 0);
+            }
 
             if (items.length === 0) {
                 grid.innerHTML =

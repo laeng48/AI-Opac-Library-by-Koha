@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 use App\Config\Database;
 use App\Config\Env;
+use App\Controllers\Api\AcademicController;
 use App\Controllers\Api\AdminController;
 use App\Controllers\Api\AuthController;
 use App\Controllers\Api\BookController;
+use App\Controllers\Api\EngagementController;
 use App\Controllers\Api\FeedbackController;
 use App\Controllers\Api\HoldController;
+use App\Controllers\Api\KohaSyncController;
 use App\Controllers\Api\MemberController;
 use App\Controllers\Api\SearchController;
 use App\Controllers\Web\PageController;
@@ -17,12 +20,18 @@ use App\Core\Response;
 use App\Core\Router;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\RateLimitMiddleware;
+use App\Repositories\AcademicRepository;
 use App\Repositories\AnalyticsRepository;
 use App\Repositories\BiblioRepository;
+use App\Repositories\EngagementRepository;
+use App\Repositories\KohaSyncRepository;
+use App\Repositories\ReadingListRepository;
 use App\Repositories\UserRepository;
 use App\Services\AiClientService;
+use App\Services\CitationService;
 use App\Services\IlsAvailabilityService;
 use App\Services\KohaHoldService;
+use App\Services\KohaSyncService;
 use App\Services\LdapAuthService;
 use App\Services\SessionService;
 
@@ -69,15 +78,24 @@ $ilsAvailabilityService = new IlsAvailabilityService($pdo);
 $userRepository = new UserRepository($pdo);
 $biblioRepository = new BiblioRepository($pdo);
 $analyticsRepository = new AnalyticsRepository($pdo);
+$readingListRepository = new ReadingListRepository($pdo);
+$academicRepository = new AcademicRepository($pdo);
+$engagementRepository = new EngagementRepository($pdo);
+$citationService = new CitationService();
 
 $authMiddleware = new AuthMiddleware($sessionService);
 $loginRateLimit = new RateLimitMiddleware(15, 60, 'auth_login');
 $chatRateLimit = new RateLimitMiddleware(30, 60, 'ai_chat');
 $feedbackRateLimit = new RateLimitMiddleware(120, 60, 'feedback_events');
+$engagementRateLimit = new RateLimitMiddleware(30, 60, 'engagement_write');
 $uploadRateLimit = new RateLimitMiddleware(20, 300, 'admin_marc_upload');
 $retrainRateLimit = new RateLimitMiddleware(5, 300, 'admin_ai_retrain');
+$kohaSyncRateLimit = new RateLimitMiddleware(10, 300, 'admin_koha_sync_run');
 
 $kohaHoldService = new KohaHoldService();
+$kohaSyncRepository = new KohaSyncRepository($pdo);
+$kohaSyncService = new KohaSyncService($kohaSyncRepository, $aiClientService);
+$kohaSyncController = new KohaSyncController($kohaSyncRepository, $kohaSyncService);
 $authController = new AuthController($ldapAuthService, $userRepository, $sessionService, $csrf, $kohaHoldService);
 $adminController = new AdminController(
     $biblioRepository,
@@ -95,6 +113,8 @@ $bookController = new BookController($biblioRepository, $ilsAvailabilityService)
 $feedbackController = new FeedbackController($biblioRepository, $aiClientService);
 $memberController = new MemberController($userRepository, $biblioRepository, $aiClientService);
 $holdController = new HoldController($kohaHoldService, $biblioRepository, $aiClientService, $userRepository);
+$academicController = new AcademicController($biblioRepository, $readingListRepository, $academicRepository, $citationService);
+$engagementController = new EngagementController($biblioRepository, $engagementRepository);
 
 $router = new Router();
 
@@ -104,12 +124,16 @@ if (class_exists(PageController::class)) {
     $router->get('/', [$pageController, 'home'], [$authMiddleware->optional()]);
     $router->get('/books/{id}', [$pageController, 'bookDetail'], [$authMiddleware->optional()]);
     $router->get('/login', [$pageController, 'login'], [$authMiddleware->optional()]);
+    $router->get('/lists/{token}', [$pageController, 'sharedList'], [$authMiddleware->optional()]);
+    $router->get('/course-reserves', [$pageController, 'courseReserves'], [$authMiddleware->optional()]);
+    $router->get('/serials', [$pageController, 'serials'], [$authMiddleware->optional()]);
 
     if (method_exists($pageController, 'memberDashboard')) {
         $router->get('/member/dashboard', [$pageController, 'memberDashboard'], [$authMiddleware->optional()]);
         $router->get('/member/history', [$pageController, 'memberHistory'], [$authMiddleware->optional()]);
         $router->get('/member/interests', [$pageController, 'memberInterests'], [$authMiddleware->optional()]);
         $router->get('/member/bookmarks', [$pageController, 'memberBookmarks'], [$authMiddleware->optional()]);
+        $router->get('/member/lists', [$pageController, 'memberLists'], [$authMiddleware->optional()]);
         $router->get('/member/holds', [$pageController, 'memberHolds'], [$authMiddleware->optional()]);
         $router->get('/member/checkouts', [$pageController, 'memberCheckouts'], [$authMiddleware->optional()]);
     }
@@ -118,10 +142,12 @@ if (class_exists(PageController::class)) {
         $router->get('/admin', [$pageController, 'adminDashboard'], [$authMiddleware->optional()]);
         $router->get('/admin/dashboard', [$pageController, 'adminDashboard'], [$authMiddleware->optional()]);
         $router->get('/admin/marc-import', [$pageController, 'adminMarcImport'], [$authMiddleware->optional()]);
+        $router->get('/admin/koha-sync', [$pageController, 'adminKohaSync'], [$authMiddleware->optional()]);
         $router->get('/admin/ai-training', [$pageController, 'adminAiTraining'], [$authMiddleware->optional()]);
         $router->get('/admin/zero-results', [$pageController, 'adminZeroResults'], [$authMiddleware->optional()]);
         $router->get('/admin/users', [$pageController, 'adminUsers'], [$authMiddleware->optional()]);
         $router->get('/admin/system', [$pageController, 'adminSystem'], [$authMiddleware->optional()]);
+        $router->get('/admin/community', [$pageController, 'adminCommunity'], [$authMiddleware->optional()]);
     }
 }
 
@@ -165,6 +191,70 @@ $router->get('/api/v1/books/{id}/availability', [$bookController, 'availability'
     $authMiddleware->optional(),
 ]);
 $router->get('/api/v1/books/{id}/cover', [$bookController, 'cover']);
+$router->get('/api/v1/books/{id}/citations', [$academicController, 'bookCitations'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/books/{id}/citations/export', [$academicController, 'exportBookCitation'], [
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/citations/batch', [$academicController, 'batchCitations'], [
+    $csrf->middleware(),
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/books/{id}/shelf-browse', [$academicController, 'shelfBrowse'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/books/{id}/serials', [$academicController, 'bookSerials'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/lists/public/{token}', [$academicController, 'getPublicList'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/course-reserves', [$academicController, 'listCourseReserves'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/serials', [$academicController, 'listSerials'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/member/lists', [$academicController, 'listMemberLists'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/member/lists', [$academicController, 'createMemberList'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->patch('/api/v1/member/lists/{id}', [$academicController, 'updateMemberList'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/lists/{id}', [$academicController, 'deleteMemberList'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/member/lists/{id}/items', [$academicController, 'addMemberListItem'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/lists/{id}/items/{biblio_id}', [$academicController, 'removeMemberListItem'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/admin/course-reserves', [$academicController, 'createCourseReserve'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->delete('/api/v1/admin/course-reserves/{id}', [$academicController, 'deleteCourseReserve'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/serials', [$academicController, 'createSerial'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->delete('/api/v1/admin/serials/{id}', [$academicController, 'deleteSerial'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
 $router->get('/api/v1/ils/libraries', [$holdController, 'listLibraries'], [
     $authMiddleware->optional(),
 ]);
@@ -320,6 +410,76 @@ $router->post('/api/v1/admin/system/ollama/delete', [$adminController, 'deleteOl
 ]);
 $router->post('/api/v1/admin/system/services/action', [$adminController, 'triggerServiceAction'], [
     $retrainRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/koha-sync/status', [$kohaSyncController, 'status'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->patch('/api/v1/admin/koha-sync/settings', [$kohaSyncController, 'updateSettings'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/koha-sync/run', [$kohaSyncController, 'triggerRun'], [
+    $kohaSyncRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/koha-sync/runs', [$kohaSyncController, 'listRuns'], [
+    $authMiddleware->requireAdmin(),
+]);
+
+// Phase 3 UX & Engagement APIs (Discovery Hub, Reviews, Tags, Shelf Map, Locale)
+$router->get('/api/v1/discovery/hub', [$engagementController, 'discoveryHub'], [
+    $authMiddleware->optional(),
+]);
+$router->get('/api/v1/books/{id}/reviews', [$engagementController, 'listBookReviews'], [
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/books/{id}/reviews', [$engagementController, 'submitBookReview'], [
+    $engagementRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/books/{id}/tags', [$engagementController, 'listBookTags'], [
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/books/{id}/tags', [$engagementController, 'addBookTag'], [
+    $engagementRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/books/{id}/tags', [$engagementController, 'deleteBookTag'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/books/{id}/shelf-map', [$engagementController, 'bookShelfMap'], [
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/preferences/locale', [$engagementController, 'setLocalePreference'], [
+    $csrf->middleware(),
+]);
+
+// Phase 3 Admin Community APIs (News CRUD & Review Moderation)
+$router->get('/api/v1/admin/news', [$engagementController, 'adminListNews'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/news', [$engagementController, 'adminCreateNews'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->patch('/api/v1/admin/news/{id}', [$engagementController, 'adminUpdateNews'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->delete('/api/v1/admin/news/{id}', [$engagementController, 'adminDeleteNews'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->get('/api/v1/admin/reviews', [$engagementController, 'adminListReviews'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->patch('/api/v1/admin/reviews/{id}', [$engagementController, 'adminModerateReview'], [
     $csrf->middleware(),
     $authMiddleware->requireAdmin(),
 ]);

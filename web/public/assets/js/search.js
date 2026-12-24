@@ -27,6 +27,9 @@
         const searchInput = document.getElementById('opacSearchInput');
         const suggestBox = document.getElementById('opacSuggestDropdown');
         const filterForm = document.getElementById('opacFilterForm');
+        const advForm = document.getElementById('opacAdvancedSearchForm');
+        const advClearBtn = document.getElementById('opacAdvClearBtn');
+        const sortSelect = document.getElementById('opacSortSelect');
         const resetBtn = document.getElementById('opacFilterResetBtn');
         const rateSearchBtn = document.getElementById('opacRateSearchBtn');
 
@@ -41,6 +44,37 @@
             const state = collectStateFromInputs(1);
             pushStateAndSearch(state);
         });
+
+        // Submit advanced search
+        if (advForm) {
+            advForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                hideSuggestions();
+                pushStateAndSearch(collectStateFromInputs(1));
+            });
+        }
+
+        // Clear advanced search conditions
+        if (advClearBtn) {
+            advClearBtn.addEventListener('click', function () {
+                const advField1 = document.getElementById('advField1');
+                const advOp = document.getElementById('advOp');
+                const advQ2 = document.getElementById('advQ2');
+                const advField2 = document.getElementById('advField2');
+                if (advField1) advField1.value = 'all';
+                if (advOp) advOp.value = 'AND';
+                if (advQ2) advQ2.value = '';
+                if (advField2) advField2.value = 'all';
+                pushStateAndSearch(collectStateFromInputs(1));
+            });
+        }
+
+        // Sort change
+        if (sortSelect) {
+            sortSelect.addEventListener('change', function () {
+                pushStateAndSearch(collectStateFromInputs(1));
+            });
+        }
 
         // Submit faceted filters
         if (filterForm) {
@@ -59,11 +93,17 @@
                 const lang = document.getElementById('filterLang');
                 const subject = document.getElementById('filterSubject');
                 const avail = document.getElementById('filterAvailableOnly');
+                const itemType = document.getElementById('filterItemType');
+                const branch = document.getElementById('filterBranch');
+                const loc = document.getElementById('filterLocation');
                 if (yearFrom) yearFrom.value = '';
                 if (yearTo) yearTo.value = '';
                 if (lang) lang.value = '';
                 if (subject) subject.value = '';
                 if (avail) avail.checked = false;
+                if (itemType) itemType.value = '';
+                if (branch) branch.value = '';
+                if (loc) loc.value = '';
                 pushStateAndSearch(collectStateFromInputs(1));
             });
         }
@@ -151,6 +191,14 @@
             lang: (params.get('lang') || '').trim(),
             subject: (params.get('subject') || '').trim(),
             available_only: params.get('available_only') === '1' || params.get('available_only') === 'true' ? '1' : '',
+            item_type: (params.get('item_type') || '').trim(),
+            branch: (params.get('branch') || '').trim(),
+            location: (params.get('location') || '').trim(),
+            sort: (params.get('sort') || 'relevance').trim() || 'relevance',
+            adv_field: (params.get('adv_field') || 'all').trim() || 'all',
+            adv_op: (params.get('adv_op') || 'AND').trim().toUpperCase() || 'AND',
+            adv_q2: (params.get('adv_q2') || '').trim(),
+            adv_field2: (params.get('adv_field2') || 'all').trim() || 'all',
         };
     }
 
@@ -161,6 +209,14 @@
         const lang = document.getElementById('filterLang');
         const subject = document.getElementById('filterSubject');
         const avail = document.getElementById('filterAvailableOnly');
+        const itemType = document.getElementById('filterItemType');
+        const branch = document.getElementById('filterBranch');
+        const loc = document.getElementById('filterLocation');
+        const sortSelect = document.getElementById('opacSortSelect');
+        const advField1 = document.getElementById('advField1');
+        const advOp = document.getElementById('advOp');
+        const advQ2 = document.getElementById('advQ2');
+        const advField2 = document.getElementById('advField2');
 
         return {
             q: searchInput ? searchInput.value.trim() : '',
@@ -171,6 +227,14 @@
             lang: lang ? lang.value.trim() : '',
             subject: subject ? subject.value.trim() : '',
             available_only: avail && avail.checked ? '1' : '',
+            item_type: itemType ? itemType.value.trim() : '',
+            branch: branch ? branch.value.trim() : '',
+            location: loc ? loc.value.trim() : '',
+            sort: sortSelect ? sortSelect.value.trim() : 'relevance',
+            adv_field: advField1 ? advField1.value.trim() : 'all',
+            adv_op: advOp ? advOp.value.trim() : 'AND',
+            adv_q2: advQ2 ? advQ2.value.trim() : '',
+            adv_field2: advField2 ? advField2.value.trim() : 'all',
         };
     }
 
@@ -181,6 +245,14 @@
         const lang = document.getElementById('filterLang');
         const subject = document.getElementById('filterSubject');
         const avail = document.getElementById('filterAvailableOnly');
+        const itemType = document.getElementById('filterItemType');
+        const branch = document.getElementById('filterBranch');
+        const loc = document.getElementById('filterLocation');
+        const sortSelect = document.getElementById('opacSortSelect');
+        const advField1 = document.getElementById('advField1');
+        const advOp = document.getElementById('advOp');
+        const advQ2 = document.getElementById('advQ2');
+        const advField2 = document.getElementById('advField2');
 
         if (searchInput) searchInput.value = state.q;
         if (yearFrom) yearFrom.value = state.year_from;
@@ -188,6 +260,14 @@
         if (lang) lang.value = state.lang;
         if (subject) subject.value = state.subject;
         if (avail) avail.checked = state.available_only === '1';
+        if (itemType) itemType.value = state.item_type || '';
+        if (branch) branch.value = state.branch || '';
+        if (loc) loc.value = state.location || '';
+        if (sortSelect) sortSelect.value = state.sort || 'relevance';
+        if (advField1) advField1.value = state.adv_field || 'all';
+        if (advOp) advOp.value = state.adv_op || 'AND';
+        if (advQ2) advQ2.value = state.adv_q2 || '';
+        if (advField2) advField2.value = state.adv_field2 || 'all';
     }
 
     function pushStateAndSearch(state) {
@@ -199,6 +279,16 @@
         if (state.lang) qs.set('lang', state.lang);
         if (state.subject) qs.set('subject', state.subject);
         if (state.available_only === '1') qs.set('available_only', '1');
+        if (state.item_type) qs.set('item_type', state.item_type);
+        if (state.branch) qs.set('branch', state.branch);
+        if (state.location) qs.set('location', state.location);
+        if (state.sort && state.sort !== 'relevance') qs.set('sort', state.sort);
+        if (state.adv_field && state.adv_field !== 'all') qs.set('adv_field', state.adv_field);
+        if (state.adv_q2) {
+            qs.set('adv_op', state.adv_op || 'AND');
+            qs.set('adv_q2', state.adv_q2);
+            if (state.adv_field2 && state.adv_field2 !== 'all') qs.set('adv_field2', state.adv_field2);
+        }
 
         const queryString = qs.toString();
         const nextUrl = window.location.pathname + (queryString ? '?' + queryString : '');
@@ -340,18 +430,32 @@
         }
 
         try {
+            const searchParams = {
+                q: state.q,
+                page: state.page,
+                limit: state.limit,
+                year_from: state.year_from,
+                year_to: state.year_to,
+                lang: state.lang,
+                subject: state.subject,
+                available_only: state.available_only,
+                item_type: state.item_type,
+                branch: state.branch,
+                location: state.location,
+                sort: state.sort,
+            };
+            if (state.adv_field && state.adv_field !== 'all') {
+                searchParams.adv_field = state.adv_field;
+            }
+            if (state.adv_q2) {
+                searchParams.adv_op = state.adv_op || 'AND';
+                searchParams.adv_q2 = state.adv_q2;
+                searchParams.adv_field2 = state.adv_field2 || 'all';
+            }
+
             const res = await api.get(
                 '/api/v1/search',
-                {
-                    q: state.q,
-                    page: state.page,
-                    limit: state.limit,
-                    year_from: state.year_from,
-                    year_to: state.year_to,
-                    lang: state.lang,
-                    subject: state.subject,
-                    available_only: state.available_only,
-                },
+                searchParams,
                 { silent: true, signal: searchAbort.signal }
             );
 
@@ -423,6 +527,7 @@
         }
 
         renderSubjectFacets(data.facets || null, state.subject);
+        renderExtraFacets(data.facets || null, state);
 
         if (!resultsEl) return;
         resultsEl.innerHTML = '';
@@ -724,6 +829,11 @@
             subjectHtml += '</div>';
         }
 
+        const inCart = window.OpacAcademic && typeof window.OpacAcademic.hasInCart === 'function' && window.OpacAcademic.hasInCart(id);
+        const cartBtnClass = inCart ? 'btn-success' : 'btn-outline-secondary';
+        const cartBtnIcon = inCart ? 'bi-cart-check-fill' : 'bi-cart-plus';
+        const cartBtnLabel = inCart ? 'อยู่ในตะกร้าแล้ว' : '+ ตะกร้า';
+
         card.innerHTML =
             '<div class="d-flex gap-3">' +
             '<a href="' +
@@ -737,6 +847,7 @@
             '<div class="d-flex flex-wrap align-items-center gap-2 mb-1">' +
             matchBadgeHtml +
             ebookBadgeHtml +
+            (book.item_type ? '<span class="badge text-bg-light border text-body">' + api.escapeHtml(String(book.item_type)) + '</span>' : '') +
             (lang ? '<span class="badge text-bg-secondary">' + lang + '</span>' : '') +
             (pubYear ? '<span class="badge text-bg-light border text-body">' + pubYear + '</span>' : '') +
             availHtml +
@@ -768,9 +879,38 @@
             '>' +
             (isEbook && cachedTotal === 0 ? 'ดูรายละเอียดบรรณานุกรม' : 'ดูรายละเอียด &amp; สถานะบนชั้น') +
             '</a>' +
+            '<button type="button" class="btn btn-sm ' +
+            cartBtnClass +
+            ' rounded-pill px-3" data-cart-toggle-id="' +
+            id +
+            '" data-cart-add-label="+ ตะกร้า" aria-pressed="' +
+            (inCart ? 'true' : 'false') +
+            '">' +
+            '<i class="bi ' +
+            cartBtnIcon +
+            ' me-1"></i><span data-cart-btn-label>' +
+            cartBtnLabel +
+            '</span></button>' +
             '</div>' +
             '</div>' +
             '</div>';
+
+        // Wire "+ ตะกร้า (Cart)" button
+        const cartBtn = card.querySelector('[data-cart-toggle-id]');
+        if (cartBtn) {
+            cartBtn.addEventListener('click', function () {
+                if (window.OpacAcademic && typeof window.OpacAcademic.toggleCart === 'function') {
+                    window.OpacAcademic.toggleCart({
+                        id: id,
+                        title: book.title || 'ไม่มีชื่อเรื่อง',
+                        author: book.author || '',
+                        call_number: book.call_number || '',
+                        pub_year: book.pub_year || '',
+                        isbn: book.isbn || '',
+                    });
+                }
+            });
+        }
 
         // Wire clickable subject filter badges inside the card
         card.querySelectorAll('[data-filter-subject]').forEach(function (btn) {
@@ -810,6 +950,33 @@
             });
             wrap.appendChild(btn);
         });
+    }
+
+    function renderExtraFacets(facets, state) {
+        function fillFacetWrap(wrapId, inputId, list, activeVal) {
+            const wrap = document.getElementById(wrapId);
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            if (!Array.isArray(list) || list.length === 0) return;
+            list.slice(0, 6).forEach(function (entry) {
+                const val = typeof entry === 'string' ? entry : entry.name || entry.code || entry.value || '';
+                const count = typeof entry === 'object' && entry.count !== undefined ? entry.count : null;
+                if (!val) return;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'opac-subject-badge' + (activeVal === val ? ' border-primary text-primary' : '');
+                btn.textContent = count !== null ? val + ' (' + count + ')' : val;
+                btn.addEventListener('click', function () {
+                    const input = document.getElementById(inputId);
+                    if (input) input.value = val;
+                    pushStateAndSearch(collectStateFromInputs(1));
+                });
+                wrap.appendChild(btn);
+            });
+        }
+        if (!facets) return;
+        fillFacetWrap('opacBranchFacets', 'filterBranch', facets.branches, state.branch);
+        fillFacetWrap('opacLocationFacets', 'filterLocation', facets.locations, state.location);
     }
 
     function renderPagination(total, currentPage, limit, state) {

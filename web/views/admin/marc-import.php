@@ -8,8 +8,24 @@ declare(strict_types=1);
  * @var string $baseUrl
  * @var callable(mixed): string $e
  */
+
+$base = rtrim($baseUrl ?? '', '/');
 ?>
 <div id="adminPageRoot" data-admin-page="marc-import">
+    <!-- Koha Auto-Sync Banner -->
+    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4 border-0 shadow-sm" role="note">
+        <div class="d-flex align-items-center gap-2 small">
+            <i class="bi bi-arrow-repeat fs-5 text-primary"></i>
+            <div>
+                <strong>ต้องการซิงก์ข้อมูลจาก Koha อัตโนมัติ?</strong>
+                สามารถตั้งค่าการดึงข้อมูลบรรณานุกรมอัตโนมัติผ่าน Koha REST API หรือ OAI-PMH ได้ที่หน้า Koha Auto-Sync
+            </div>
+        </div>
+        <a href="<?= $e($base . '/admin/koha-sync') ?>" class="btn btn-primary btn-sm rounded-pill px-3 text-nowrap">
+            <i class="bi bi-sliders me-1"></i>ตั้งค่า Koha Auto-Sync
+        </a>
+    </div>
+
     <!-- AJAX Dropzone Card -->
     <div class="opac-card p-4 mb-4">
         <h2 class="h6 fw-bold mb-1"><i class="bi bi-cloud-arrow-up text-primary me-2"></i>นำเข้าไฟล์บรรณานุกรม MARC 21 (.mrc)</h2>

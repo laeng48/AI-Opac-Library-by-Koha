@@ -115,11 +115,17 @@ $active = (string) ($activeAdminNav ?? 'dashboard');
                 <a class="opac-admin-nav-link <?= $active === 'marc-import' ? 'active' : '' ?>" href="<?= $e($base . '/admin/marc-import') ?>">
                     <i class="bi bi-cloud-arrow-up"></i><span>MARC 21 Import (.mrc)</span>
                 </a>
+                <a class="opac-admin-nav-link <?= $active === 'koha-sync' ? 'active' : '' ?>" href="<?= $e($base . '/admin/koha-sync') ?>">
+                    <i class="bi bi-arrow-repeat"></i><span>Koha Auto-Sync</span>
+                </a>
                 <a class="opac-admin-nav-link <?= $active === 'ai-training' ? 'active' : '' ?>" href="<?= $e($base . '/admin/ai-training') ?>">
                     <i class="bi bi-cpu"></i><span>AI Training &amp; Reranker</span>
                 </a>
                 <a class="opac-admin-nav-link <?= $active === 'zero-results' ? 'active' : '' ?>" href="<?= $e($base . '/admin/zero-results') ?>">
                     <i class="bi bi-search-heart"></i><span>Zero-Result Queries</span>
+                </a>
+                <a class="opac-admin-nav-link <?= $active === 'community' ? 'active' : '' ?>" href="<?= $e($base . '/admin/community') ?>">
+                    <i class="bi bi-chat-square-heart"></i><span>ข่าว &amp; รีวิว (Community)</span>
                 </a>
                 <a class="opac-admin-nav-link <?= $active === 'users' ? 'active' : '' ?>" href="<?= $e($base . '/admin/users') ?>">
                     <i class="bi bi-people"></i><span>จัดการผู้ใช้งาน (RBAC)</span>
@@ -149,11 +155,17 @@ $active = (string) ($activeAdminNav ?? 'dashboard');
                 <a class="opac-admin-nav-link <?= $active === 'marc-import' ? 'active' : '' ?>" href="<?= $e($base . '/admin/marc-import') ?>">
                     <i class="bi bi-cloud-arrow-up"></i><span>MARC 21 Import (.mrc)</span>
                 </a>
+                <a class="opac-admin-nav-link <?= $active === 'koha-sync' ? 'active' : '' ?>" href="<?= $e($base . '/admin/koha-sync') ?>">
+                    <i class="bi bi-arrow-repeat"></i><span>Koha Auto-Sync</span>
+                </a>
                 <a class="opac-admin-nav-link <?= $active === 'ai-training' ? 'active' : '' ?>" href="<?= $e($base . '/admin/ai-training') ?>">
                     <i class="bi bi-cpu"></i><span>AI Training &amp; Reranker</span>
                 </a>
                 <a class="opac-admin-nav-link <?= $active === 'zero-results' ? 'active' : '' ?>" href="<?= $e($base . '/admin/zero-results') ?>">
                     <i class="bi bi-search-heart"></i><span>Zero-Result Queries</span>
+                </a>
+                <a class="opac-admin-nav-link <?= $active === 'community' ? 'active' : '' ?>" href="<?= $e($base . '/admin/community') ?>">
+                    <i class="bi bi-chat-square-heart"></i><span>ข่าว &amp; รีวิว (Community)</span>
                 </a>
                 <a class="opac-admin-nav-link <?= $active === 'users' ? 'active' : '' ?>" href="<?= $e($base . '/admin/users') ?>">
                     <i class="bi bi-people"></i><span>จัดการผู้ใช้งาน (RBAC)</span>

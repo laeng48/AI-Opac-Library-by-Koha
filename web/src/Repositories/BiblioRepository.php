@@ -21,6 +21,7 @@ final class BiblioRepository
         $stmt = $this->pdo->prepare(
             'SELECT id, control_number, isbn, title, subtitle, author, additional_authors,
                     publisher, pub_year, edition, call_number, subjects, abstract, language,
+                    item_type, branch_code, shelving_location,
                     cover_url, ils_biblio_id, raw_marc_json, qdrant_point_id, popularity_score,
                     avg_rating, rating_count, is_active, imported_at, updated_at
              FROM biblios
@@ -57,6 +58,7 @@ final class BiblioRepository
         $placeholders = implode(', ', array_fill(0, count($uniqueIds), '?'));
         $sql = 'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
                        b.publisher, b.pub_year, b.edition, b.call_number, b.subjects, b.abstract, b.language,
+                       b.item_type, b.branch_code, b.shelving_location,
                        b.cover_url, b.ils_biblio_id, b.raw_marc_json, b.popularity_score, b.avg_rating, b.rating_count,
                        COALESCE(c.available_copies, 0) AS available_copies,
                        COALESCE(c.total_copies, 0) AS total_copies
@@ -136,19 +138,33 @@ final class BiblioRepository
     }
 
     /**
-     * Fulltext search with faceted filtering and automatic LIKE fallback for short/partial queries.
+     * Fulltext & Advanced search with faceted filtering, sorting, and automatic LIKE fallback.
      *
      * @param array{
      *     year_from?: ?int,
      *     year_to?: ?int,
      *     lang?: ?string,
      *     subject?: ?string,
-     *     available_only?: bool
+     *     available_only?: bool,
+     *     item_type?: ?string,
+     *     branch?: ?string,
+     *     location?: ?string,
+     *     sort?: ?string,
+     *     adv_field?: ?string,
+     *     adv_op?: ?string,
+     *     adv_q2?: ?string,
+     *     adv_field2?: ?string
      * } $filters
      * @return array{
      *     items: list<array<string, mixed>>,
      *     total: int,
-     *     facets: array{languages: list<array<string, mixed>>, years: list<array<string, mixed>>},
+     *     facets: array{
+     *         languages: list<array<string, mixed>>,
+     *         years: list<array<string, mixed>>,
+     *         item_types: list<array<string, mixed>>,
+     *         branches: list<array<string, mixed>>,
+     *         locations: list<array<string, mixed>>
+     *     },
      *     used_like_fallback: bool
      * }
      */
@@ -165,12 +181,57 @@ final class BiblioRepository
         $subject = isset($filters['subject']) && trim((string) $filters['subject']) !== '' ? trim((string) $filters['subject']) : null;
         $availableOnly = !empty($filters['available_only']) ? 1 : 0;
 
-        $usedLikeFallback = false;
+        $itemType = isset($filters['item_type']) && trim((string) $filters['item_type']) !== '' ? trim((string) $filters['item_type']) : null;
+        $branch = isset($filters['branch']) && trim((string) $filters['branch']) !== '' ? trim((string) $filters['branch']) : null;
+        $location = isset($filters['location']) && trim((string) $filters['location']) !== '' ? trim((string) $filters['location']) : null;
 
-        if ($cleanQuery === '') {
-            $result = $this->executeBrowseQuery($yearFrom, $yearTo, $lang, $subject, $availableOnly, $safeLimit, $offset);
+        $allowedSorts = ['relevance', 'newest', 'year_desc', 'year_asc', 'title_asc', 'rating_desc'];
+        $rawSort = isset($filters['sort']) ? strtolower(trim((string) $filters['sort'])) : 'relevance';
+        $sort = in_array($rawSort, $allowedSorts, true) ? $rawSort : 'relevance';
+
+        $allowedFields = ['all', 'title', 'author', 'subject', 'isbn', 'call_number'];
+        $rawField1 = isset($filters['adv_field']) ? strtolower(trim((string) $filters['adv_field'])) : 'all';
+        $advField = in_array($rawField1, $allowedFields, true) ? $rawField1 : 'all';
+
+        $allowedOps = ['AND', 'OR', 'NOT'];
+        $rawOp = isset($filters['adv_op']) ? strtoupper(trim((string) $filters['adv_op'])) : 'AND';
+        $advOp = in_array($rawOp, $allowedOps, true) ? $rawOp : 'AND';
+
+        $advQ2 = isset($filters['adv_q2']) ? trim((string) $filters['adv_q2']) : '';
+        $rawField2 = isset($filters['adv_field2']) ? strtolower(trim((string) $filters['adv_field2'])) : 'all';
+        $advField2 = in_array($rawField2, $allowedFields, true) ? $rawField2 : 'all';
+
+        $extraFilters = [
+            'item_type' => $itemType,
+            'branch' => $branch,
+            'location' => $location,
+            'sort' => $sort,
+        ];
+
+        $usedLikeFallback = false;
+        $isAdvanced = ($advField !== 'all' && $cleanQuery !== '') || $advQ2 !== '';
+
+        if ($isAdvanced) {
+            $result = $this->executeAdvancedSearchQuery(
+                $cleanQuery,
+                $advField,
+                $advOp,
+                $advQ2,
+                $advField2,
+                $yearFrom,
+                $yearTo,
+                $lang,
+                $subject,
+                $availableOnly,
+                $extraFilters,
+                $safeLimit,
+                $offset
+            );
+            $usedLikeFallback = true;
+        } elseif ($cleanQuery === '') {
+            $result = $this->executeBrowseQuery($yearFrom, $yearTo, $lang, $subject, $availableOnly, $safeLimit, $offset, $extraFilters);
         } else {
-            $result = $this->executePrecisionSearchQuery($cleanQuery, $yearFrom, $yearTo, $lang, $subject, $availableOnly, $safeLimit, $offset);
+            $result = $this->executePrecisionSearchQuery($cleanQuery, $yearFrom, $yearTo, $lang, $subject, $availableOnly, $safeLimit, $offset, $extraFilters);
             $usedLikeFallback = mb_strlen($cleanQuery) < 3;
         }
 
@@ -680,6 +741,10 @@ final class BiblioRepository
      *
      * @return array{items: list<array<string, mixed>>, total: int}
      */
+    /**
+     * @param array{item_type: ?string, branch: ?string, location: ?string, sort: string} $extraFilters
+     * @return array{items: list<array<string, mixed>>, total: int}
+     */
     private function executePrecisionSearchQuery(
         string $query,
         ?int $yearFrom,
@@ -688,13 +753,16 @@ final class BiblioRepository
         ?string $subject,
         int $availableOnly,
         int $limit,
-        int $offset
+        int $offset,
+        array $extraFilters = ['item_type' => null, 'branch' => null, 'location' => null, 'sort' => 'relevance']
     ): array {
         $subjectLike = $subject !== null ? ('%' . $subject . '%') : null;
         $exact = $query;
         $prefix = $query . '%';
         $like = '%' . $query . '%';
         $useFulltext = mb_strlen($query) >= 3;
+        $extraWhereSql = $this->buildExtraFacetWhereSql($extraFilters);
+        $orderBySql = $this->buildOrderBySql($extraFilters['sort'], true);
 
         $rawTerms = preg_split('/\s+/u', $query) ?: [];
         $terms = [];
@@ -753,9 +821,11 @@ final class BiblioRepository
                AND (:lang_chk IS NULL OR b.language = :lang_val)
                AND (:subj_chk IS NULL OR CAST(b.subjects AS CHAR) LIKE :subj_like)
                AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)'
+            . $extraWhereSql
         );
         $this->bindPrecisionWhereParams($countStmt, $query, $like, $terms, $useFulltext);
         $this->bindFacetFilters($countStmt, $yearFrom, $yearTo, $lang, $subject, $subjectLike, $availableOnly);
+        $this->bindExtraFacetFilters($countStmt, $extraFilters);
         $countStmt->execute();
         $totalRow = $countStmt->fetch(PDO::FETCH_ASSOC);
         $total = is_array($totalRow) ? (int) ($totalRow['cnt'] ?? 0) : 0;
@@ -792,6 +862,7 @@ final class BiblioRepository
         $stmt = $this->pdo->prepare(
             'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
                     b.publisher, b.pub_year, b.edition, b.call_number, b.subjects, b.abstract, b.language,
+                    b.item_type, b.branch_code, b.shelving_location,
                     b.cover_url, b.ils_biblio_id, b.raw_marc_json, b.popularity_score, b.avg_rating, b.rating_count,
                     COALESCE(c.available_copies, 0) AS available_copies,
                     COALESCE(c.total_copies, 0) AS total_copies,
@@ -804,8 +875,9 @@ final class BiblioRepository
                AND (:yt_chk IS NULL OR b.pub_year <= :yt_val)
                AND (:lang_chk IS NULL OR b.language = :lang_val)
                AND (:subj_chk IS NULL OR CAST(b.subjects AS CHAR) LIKE :subj_like)
-               AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)
-             ORDER BY relevance_score DESC, b.popularity_score DESC, b.id DESC
+               AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)'
+            . $extraWhereSql . '
+             ORDER BY ' . $orderBySql . '
              LIMIT :limit OFFSET :offset'
         );
 
@@ -834,6 +906,7 @@ final class BiblioRepository
 
         $this->bindPrecisionWhereParams($stmt, $query, $like, $terms, $useFulltext);
         $this->bindFacetFilters($stmt, $yearFrom, $yearTo, $lang, $subject, $subjectLike, $availableOnly);
+        $this->bindExtraFacetFilters($stmt, $extraFilters);
         $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
@@ -879,31 +952,65 @@ final class BiblioRepository
     }
 
     /**
+     * Advanced boolean & field-scoped search (title/author/subject/isbn/call_number + AND/OR/NOT).
+     *
+     * @param array{item_type: ?string, branch: ?string, location: ?string, sort: string} $extraFilters
      * @return array{items: list<array<string, mixed>>, total: int}
      */
-    private function executeBrowseQuery(
+    private function executeAdvancedSearchQuery(
+        string $q1,
+        string $field1,
+        string $op,
+        string $q2,
+        string $field2,
         ?int $yearFrom,
         ?int $yearTo,
         ?string $lang,
         ?string $subject,
         int $availableOnly,
+        array $extraFilters,
         int $limit,
         int $offset
     ): array {
         $subjectLike = $subject !== null ? ('%' . $subject . '%') : null;
+        $extraWhereSql = $this->buildExtraFacetWhereSql($extraFilters);
+        $orderBySql = $this->buildOrderBySql($extraFilters['sort'], false);
+
+        $bindings = [];
+        $clause1 = $q1 !== '' ? $this->buildFieldSearchClause($field1, $q1, 'adv1', $bindings) : null;
+        $clause2 = $q2 !== '' ? $this->buildFieldSearchClause($field2, $q2, 'adv2', $bindings) : null;
+
+        $advWhereSql = '1 = 1';
+        if ($clause1 !== null && $clause2 !== null) {
+            $advWhereSql = match ($op) {
+                'OR' => '((' . $clause1 . ') OR (' . $clause2 . '))',
+                'NOT' => '((' . $clause1 . ') AND NOT (' . $clause2 . '))',
+                default => '((' . $clause1 . ') AND (' . $clause2 . '))',
+            };
+        } elseif ($clause1 !== null) {
+            $advWhereSql = '(' . $clause1 . ')';
+        } elseif ($clause2 !== null) {
+            $advWhereSql = $op === 'NOT' ? '(NOT (' . $clause2 . '))' : '(' . $clause2 . ')';
+        }
 
         $countStmt = $this->pdo->prepare(
             'SELECT COUNT(*) AS cnt
              FROM biblios b
              LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
              WHERE b.is_active = 1
+               AND ' . $advWhereSql . '
                AND (:yf_chk IS NULL OR b.pub_year >= :yf_val)
                AND (:yt_chk IS NULL OR b.pub_year <= :yt_val)
                AND (:lang_chk IS NULL OR b.language = :lang_val)
                AND (:subj_chk IS NULL OR CAST(b.subjects AS CHAR) LIKE :subj_like)
                AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)'
+            . $extraWhereSql
         );
+        foreach ($bindings as $param => $val) {
+            $countStmt->bindValue($param, $val, PDO::PARAM_STR);
+        }
         $this->bindFacetFilters($countStmt, $yearFrom, $yearTo, $lang, $subject, $subjectLike, $availableOnly);
+        $this->bindExtraFacetFilters($countStmt, $extraFilters);
         $countStmt->execute();
         $totalRow = $countStmt->fetch(PDO::FETCH_ASSOC);
         $total = is_array($totalRow) ? (int) ($totalRow['cnt'] ?? 0) : 0;
@@ -915,6 +1022,147 @@ final class BiblioRepository
         $stmt = $this->pdo->prepare(
             'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
                     b.publisher, b.pub_year, b.edition, b.call_number, b.subjects, b.abstract, b.language,
+                    b.item_type, b.branch_code, b.shelving_location,
+                    b.cover_url, b.ils_biblio_id, b.raw_marc_json, b.popularity_score, b.avg_rating, b.rating_count,
+                    COALESCE(c.available_copies, 0) AS available_copies,
+                    COALESCE(c.total_copies, 0) AS total_copies,
+                    b.popularity_score AS relevance_score
+             FROM biblios b
+             LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
+             WHERE b.is_active = 1
+               AND ' . $advWhereSql . '
+               AND (:yf_chk IS NULL OR b.pub_year >= :yf_val)
+               AND (:yt_chk IS NULL OR b.pub_year <= :yt_val)
+               AND (:lang_chk IS NULL OR b.language = :lang_val)
+               AND (:subj_chk IS NULL OR CAST(b.subjects AS CHAR) LIKE :subj_like)
+               AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)'
+            . $extraWhereSql . '
+             ORDER BY ' . $orderBySql . '
+             LIMIT :limit OFFSET :offset'
+        );
+        foreach ($bindings as $param => $val) {
+            $stmt->bindValue($param, $val, PDO::PARAM_STR);
+        }
+        $this->bindFacetFilters($stmt, $yearFrom, $yearTo, $lang, $subject, $subjectLike, $availableOnly);
+        $this->bindExtraFacetFilters($stmt, $extraFilters);
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        /** @var list<array<string, mixed>> $items */
+        $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return ['items' => $items, 'total' => $total];
+    }
+
+    /**
+     * @param array<string, string> $bindings
+     */
+    private function buildFieldSearchClause(string $field, string $value, string $prefix, array &$bindings): string
+    {
+        $like = '%' . $value . '%';
+        return match ($field) {
+            'title' => (function () use ($prefix, $like, &$bindings): string {
+                $p1 = ':' . $prefix . '_t';
+                $p2 = ':' . $prefix . '_st';
+                $bindings[$p1] = $like;
+                $bindings[$p2] = $like;
+                return '(b.title LIKE ' . $p1 . ' OR b.subtitle LIKE ' . $p2 . ')';
+            })(),
+            'author' => (function () use ($prefix, $like, &$bindings): string {
+                $p1 = ':' . $prefix . '_a';
+                $p2 = ':' . $prefix . '_aa';
+                $bindings[$p1] = $like;
+                $bindings[$p2] = $like;
+                return '(b.author LIKE ' . $p1 . ' OR CAST(b.additional_authors AS CHAR) LIKE ' . $p2 . ')';
+            })(),
+            'subject' => (function () use ($prefix, $like, &$bindings): string {
+                $p1 = ':' . $prefix . '_s';
+                $bindings[$p1] = $like;
+                return 'CAST(b.subjects AS CHAR) LIKE ' . $p1;
+            })(),
+            'isbn' => (function () use ($prefix, $like, &$bindings): string {
+                $p1 = ':' . $prefix . '_i';
+                $bindings[$p1] = $like;
+                return 'b.isbn LIKE ' . $p1;
+            })(),
+            'call_number' => (function () use ($prefix, $like, &$bindings): string {
+                $p1 = ':' . $prefix . '_c';
+                $bindings[$p1] = $like;
+                return 'b.call_number LIKE ' . $p1;
+            })(),
+            default => (function () use ($prefix, $like, &$bindings): string {
+                $p1 = ':' . $prefix . '_all_t';
+                $p2 = ':' . $prefix . '_all_st';
+                $p3 = ':' . $prefix . '_all_a';
+                $p4 = ':' . $prefix . '_all_c';
+                $p5 = ':' . $prefix . '_all_i';
+                $p6 = ':' . $prefix . '_all_s';
+                $p7 = ':' . $prefix . '_all_ab';
+                $p8 = ':' . $prefix . '_all_tk';
+                $bindings[$p1] = $like;
+                $bindings[$p2] = $like;
+                $bindings[$p3] = $like;
+                $bindings[$p4] = $like;
+                $bindings[$p5] = $like;
+                $bindings[$p6] = $like;
+                $bindings[$p7] = $like;
+                $bindings[$p8] = $like;
+                return '(b.title LIKE ' . $p1
+                    . ' OR b.subtitle LIKE ' . $p2
+                    . ' OR b.author LIKE ' . $p3
+                    . ' OR b.call_number LIKE ' . $p4
+                    . ' OR b.isbn LIKE ' . $p5
+                    . ' OR CAST(b.subjects AS CHAR) LIKE ' . $p6
+                    . ' OR b.abstract LIKE ' . $p7
+                    . ' OR b.searchable_tokenized_text LIKE ' . $p8 . ')';
+            })(),
+        };
+    }
+
+    /**
+     * @param array{item_type: ?string, branch: ?string, location: ?string, sort: string} $extraFilters
+     * @return array{items: list<array<string, mixed>>, total: int}
+     */
+    private function executeBrowseQuery(
+        ?int $yearFrom,
+        ?int $yearTo,
+        ?string $lang,
+        ?string $subject,
+        int $availableOnly,
+        int $limit,
+        int $offset,
+        array $extraFilters = ['item_type' => null, 'branch' => null, 'location' => null, 'sort' => 'relevance']
+    ): array {
+        $subjectLike = $subject !== null ? ('%' . $subject . '%') : null;
+        $extraWhereSql = $this->buildExtraFacetWhereSql($extraFilters);
+        $orderBySql = $this->buildOrderBySql($extraFilters['sort'], false);
+
+        $countStmt = $this->pdo->prepare(
+            'SELECT COUNT(*) AS cnt
+             FROM biblios b
+             LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
+             WHERE b.is_active = 1
+               AND (:yf_chk IS NULL OR b.pub_year >= :yf_val)
+               AND (:yt_chk IS NULL OR b.pub_year <= :yt_val)
+               AND (:lang_chk IS NULL OR b.language = :lang_val)
+               AND (:subj_chk IS NULL OR CAST(b.subjects AS CHAR) LIKE :subj_like)
+               AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)'
+            . $extraWhereSql
+        );
+        $this->bindFacetFilters($countStmt, $yearFrom, $yearTo, $lang, $subject, $subjectLike, $availableOnly);
+        $this->bindExtraFacetFilters($countStmt, $extraFilters);
+        $countStmt->execute();
+        $totalRow = $countStmt->fetch(PDO::FETCH_ASSOC);
+        $total = is_array($totalRow) ? (int) ($totalRow['cnt'] ?? 0) : 0;
+
+        if ($total === 0) {
+            return ['items' => [], 'total' => 0];
+        }
+
+        $stmt = $this->pdo->prepare(
+            'SELECT b.id, b.control_number, b.isbn, b.title, b.subtitle, b.author, b.additional_authors,
+                    b.publisher, b.pub_year, b.edition, b.call_number, b.subjects, b.abstract, b.language,
+                    b.item_type, b.branch_code, b.shelving_location,
                     b.cover_url, b.ils_biblio_id, b.raw_marc_json, b.popularity_score, b.avg_rating, b.rating_count,
                     COALESCE(c.available_copies, 0) AS available_copies,
                     COALESCE(c.total_copies, 0) AS total_copies,
@@ -926,11 +1174,13 @@ final class BiblioRepository
                AND (:yt_chk IS NULL OR b.pub_year <= :yt_val)
                AND (:lang_chk IS NULL OR b.language = :lang_val)
                AND (:subj_chk IS NULL OR CAST(b.subjects AS CHAR) LIKE :subj_like)
-               AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)
-             ORDER BY b.popularity_score DESC, b.imported_at DESC, b.id DESC
+               AND (:avail_only = 0 OR COALESCE(c.available_copies, 0) > 0)'
+            . $extraWhereSql . '
+             ORDER BY ' . $orderBySql . '
              LIMIT :limit OFFSET :offset'
         );
         $this->bindFacetFilters($stmt, $yearFrom, $yearTo, $lang, $subject, $subjectLike, $availableOnly);
+        $this->bindExtraFacetFilters($stmt, $extraFilters);
         $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
@@ -938,6 +1188,54 @@ final class BiblioRepository
         /** @var list<array<string, mixed>> $items */
         $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
         return ['items' => $items, 'total' => $total];
+    }
+
+    /**
+     * @param array{item_type: ?string, branch: ?string, location: ?string, sort: string} $extraFilters
+     */
+    private function buildExtraFacetWhereSql(array $extraFilters): string
+    {
+        $sql = '';
+        if ($extraFilters['item_type'] !== null) {
+            $sql .= ' AND b.item_type = :item_type_val';
+        }
+        if ($extraFilters['branch'] !== null) {
+            $sql .= ' AND b.branch_code = :branch_val';
+        }
+        if ($extraFilters['location'] !== null) {
+            $sql .= ' AND b.shelving_location = :loc_val';
+        }
+        return $sql;
+    }
+
+    /**
+     * @param array{item_type: ?string, branch: ?string, location: ?string, sort: string} $extraFilters
+     */
+    private function bindExtraFacetFilters(\PDOStatement $stmt, array $extraFilters): void
+    {
+        if ($extraFilters['item_type'] !== null) {
+            $stmt->bindValue(':item_type_val', $extraFilters['item_type'], PDO::PARAM_STR);
+        }
+        if ($extraFilters['branch'] !== null) {
+            $stmt->bindValue(':branch_val', $extraFilters['branch'], PDO::PARAM_STR);
+        }
+        if ($extraFilters['location'] !== null) {
+            $stmt->bindValue(':loc_val', $extraFilters['location'], PDO::PARAM_STR);
+        }
+    }
+
+    private function buildOrderBySql(string $sort, bool $hasRelevanceScore): string
+    {
+        return match ($sort) {
+            'newest' => 'b.imported_at DESC, b.id DESC',
+            'year_desc' => 'b.pub_year DESC, b.id DESC',
+            'year_asc' => 'CASE WHEN b.pub_year IS NULL THEN 1 ELSE 0 END ASC, b.pub_year ASC, b.id ASC',
+            'title_asc' => 'b.title ASC, b.id ASC',
+            'rating_desc' => 'b.avg_rating DESC, b.rating_count DESC, b.id DESC',
+            default => $hasRelevanceScore
+                ? 'relevance_score DESC, b.popularity_score DESC, b.id DESC'
+                : 'b.popularity_score DESC, b.imported_at DESC, b.id DESC',
+        };
     }
 
     private function bindFacetFilters(
@@ -961,7 +1259,13 @@ final class BiblioRepository
     }
 
     /**
-     * @return array{languages: list<array<string, mixed>>, years: list<array<string, mixed>>}
+     * @return array{
+     *     languages: list<array<string, mixed>>,
+     *     years: list<array<string, mixed>>,
+     *     item_types: list<array<string, mixed>>,
+     *     branches: list<array<string, mixed>>,
+     *     locations: list<array<string, mixed>>
+     * }
      */
     private function buildFacetsSummary(): array
     {
@@ -989,9 +1293,56 @@ final class BiblioRepository
         /** @var list<array<string, mixed>> $years */
         $years = $yearStmt->fetchAll(PDO::FETCH_ASSOC);
 
+        $itemTypes = [];
+        $branches = [];
+        $locations = [];
+
+        try {
+            $typeStmt = $this->pdo->prepare(
+                'SELECT item_type AS value, COUNT(*) AS count
+                 FROM biblios
+                 WHERE is_active = 1 AND item_type IS NOT NULL AND item_type <> \'\'
+                 GROUP BY item_type
+                 ORDER BY count DESC
+                 LIMIT 15'
+            );
+            $typeStmt->execute();
+            /** @var list<array<string, mixed>> $itemTypes */
+            $itemTypes = $typeStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $branchStmt = $this->pdo->prepare(
+                'SELECT branch_code AS value, COUNT(*) AS count
+                 FROM biblios
+                 WHERE is_active = 1 AND branch_code IS NOT NULL AND branch_code <> \'\'
+                 GROUP BY branch_code
+                 ORDER BY count DESC
+                 LIMIT 15'
+            );
+            $branchStmt->execute();
+            /** @var list<array<string, mixed>> $branches */
+            $branches = $branchStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $locStmt = $this->pdo->prepare(
+                'SELECT shelving_location AS value, COUNT(*) AS count
+                 FROM biblios
+                 WHERE is_active = 1 AND shelving_location IS NOT NULL AND shelving_location <> \'\'
+                 GROUP BY shelving_location
+                 ORDER BY count DESC
+                 LIMIT 15'
+            );
+            $locStmt->execute();
+            /** @var list<array<string, mixed>> $locations */
+            $locations = $locStmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable) {
+            // Gracefully ignore if migration 003 columns are not yet present
+        }
+
         return [
             'languages' => $languages,
             'years' => $years,
+            'item_types' => $itemTypes,
+            'branches' => $branches,
+            'locations' => $locations,
         ];
     }
 }
