@@ -967,9 +967,23 @@ a:hover {
     text-underline-offset: 2px;
 }
 
-.opac-marc-card-pulse {
-    box-shadow: 0 0 0 3px var(--opac-primary-soft), var(--opac-shadow-md);
-    transition: box-shadow 0.4s ease;
+#opacMarc21Modal .modal-content {
+    background-color: var(--opac-surface);
+    color: var(--opac-text);
+    border-color: var(--opac-border);
+}
+
+#opacMarc21Modal .modal-header,
+#opacMarc21Modal .modal-footer {
+    border-color: var(--opac-border);
+}
+
+#opacMarc21Modal .opac-marc-table-wrap {
+    max-height: 55vh;
+}
+
+#opacMarc21Modal .opac-marc-pre {
+    max-height: 58vh;
 }
 
 /* Login Card */
