@@ -83,7 +83,7 @@ $adminNavGroups = [
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
-    <link href="<?= $e($base . '/assets/css/app.css') ?>" rel="stylesheet">
+    <link href="<?= $e(isset($assetUrl) ? $assetUrl('/assets/css/app.css') : ($base . '/assets/css/app.css')) ?>" rel="stylesheet">
 
     <style>
         .opac-admin-shell { display: flex; min-height: 100vh; }
@@ -255,7 +255,7 @@ $adminNavGroups = [
     <script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
-    <script src="<?= $e($base . '/assets/js/api.js') ?>"></script>
-    <script src="<?= $e($base . '/assets/js/admin-dashboard.js') ?>"></script>
+    <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/api.js') : ($base . '/assets/js/api.js')) ?>"></script>
+    <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/admin-dashboard.js') : ($base . '/assets/js/admin-dashboard.js')) ?>"></script>
 </body>
 </html>

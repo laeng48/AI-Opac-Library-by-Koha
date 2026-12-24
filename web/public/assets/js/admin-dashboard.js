@@ -1514,10 +1514,31 @@
         }
     }
 
+    function showKohaSettingsFeedback(message, level) {
+        const box = document.getElementById('kohaSettingsFeedback');
+        if (!box) return;
+        const alertClass =
+            level === 'success'
+                ? 'alert-success'
+                : level === 'warning'
+                  ? 'alert-warning'
+                  : 'alert-danger';
+        const iconClass =
+            level === 'success'
+                ? 'bi-check-circle-fill'
+                : level === 'warning'
+                  ? 'bi-exclamation-triangle-fill'
+                  : 'bi-x-circle-fill';
+        box.className = 'alert ' + alertClass + ' py-2 px-3 small mb-3';
+        box.innerHTML = '<i class="bi ' + iconClass + ' me-1"></i>' + api.escapeHtml(message);
+    }
+
     async function handleKohaSettingsSave(e) {
         e.preventDefault();
         const saveBtn = document.getElementById('btnSaveKohaSettings');
         const spinner = document.getElementById('kohaSaveSpinner');
+        const feedbackBox = document.getElementById('kohaSettingsFeedback');
+        if (feedbackBox) feedbackBox.classList.add('d-none');
 
         const syncMode = (document.getElementById('kohaSyncMode') || {}).value || 'koha_rest';
         const oaiUrl = ((document.getElementById('kohaOaiPmhUrl') || {}).value || '').trim();
@@ -1525,7 +1546,9 @@
         const intervalHours = Number((document.getElementById('kohaSyncIntervalHours') || {}).value || 6);
 
         if (syncMode === 'oai_pmh' && !oaiUrl) {
-            api.toast('กรุณาระบุ OAI-PMH Endpoint URL เมื่อเลือกโหมด OAI-PMH', 'warning');
+            const msg = 'กรุณาระบุ OAI-PMH Endpoint URL เมื่อเลือกโหมด OAI-PMH';
+            showKohaSettingsFeedback(msg, 'warning');
+            api.toast(msg, 'warning');
             const urlEl = document.getElementById('kohaOaiPmhUrl');
             if (urlEl) urlEl.focus();
             return;
@@ -1544,11 +1567,28 @@
         if (spinner) spinner.classList.remove('d-none');
 
         try {
-            await api.patch('/api/v1/admin/koha-sync/settings', payload);
+            const res = await api.patch('/api/v1/admin/koha-sync/settings', payload);
+            const savedAt = new Date().toLocaleTimeString('th-TH', { hour12: false });
+            showKohaSettingsFeedback('บันทึกการตั้งค่า Koha Auto-Sync เรียบร้อยแล้ว (' + savedAt + ')', 'success');
             api.toast('บันทึกการตั้งค่า Koha Auto-Sync เรียบร้อยแล้ว', 'success');
+            if (res && res.data && res.data.settings) {
+                renderKohaSyncStatus({
+                    settings: res.data.settings,
+                    koha_configured: document.getElementById('kpiKohaConfigured')?.textContent?.includes('พร้อมเชื่อมต่อ') ?? false,
+                });
+            }
             await loadKohaSyncStatus();
-        } catch (_) {
-            // OpacApi already displays error toast
+        } catch (err) {
+            let errMsg = (err && err.message) || 'ไม่สามารถบันทึกการตั้งค่าได้';
+            if (err && err.details && typeof err.details === 'object') {
+                const detailParts = Object.values(err.details)
+                    .map(function (v) { return String(v || '').trim(); })
+                    .filter(Boolean);
+                if (detailParts.length > 0) {
+                    errMsg += ' — ' + detailParts.join(' / ');
+                }
+            }
+            showKohaSettingsFeedback(errMsg, 'danger');
         } finally {
             if (saveBtn) saveBtn.disabled = false;
             if (spinner) spinner.classList.add('d-none');

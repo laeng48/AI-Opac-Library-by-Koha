@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Controllers\Api\KohaSyncController;
+use App\Controllers\Web\PageController;
+use App\Core\Csrf;
+use App\Repositories\BiblioRepository;
 use App\Repositories\KohaSyncRepository;
 use App\Services\KohaSyncService;
 use PHPUnit\Framework\TestCase;
@@ -246,5 +249,49 @@ XML;
         $this->assertSame('1', $saved['sync_enabled']);
         $this->assertSame('oai_pmh', $saved['sync_mode']);
         $this->assertSame('6', $saved['sync_interval_hours']);
+
+        // Reject out-of-range sync_interval_hours
+        $badInterval = $controller->updateSettings(array_merge($adminReq, [
+            'body' => ['sync_interval_hours' => 0],
+        ]));
+        $this->assertSame(422, $badInterval->getStatusCode());
+
+        // Switching back to koha_rest with sync_enabled = false succeeds
+        $resetSettings = $controller->updateSettings(array_merge($adminReq, [
+            'body' => [
+                'sync_enabled' => false,
+                'sync_mode' => 'koha_rest',
+                'oai_pmh_url' => '',
+                'sync_interval_hours' => 24,
+                'auto_suppress_deleted' => false,
+            ],
+        ]));
+        $this->assertSame(200, $resetSettings->getStatusCode());
+        $afterReset = $resetSettings->getPayload()['data']['settings'];
+        $this->assertSame('0', $afterReset['sync_enabled']);
+        $this->assertSame('koha_rest', $afterReset['sync_mode']);
+        $this->assertSame('24', $afterReset['sync_interval_hours']);
+        $this->assertSame('0', $afterReset['auto_suppress_deleted']);
+    }
+
+    public function testAdminKohaSyncPageRendersCacheBustedScriptsAndFeedbackContainer(): void
+    {
+        $pdo = new InMemoryOpacPdo();
+        $csrf = new Csrf(str_repeat('a', 64));
+        $pageController = new PageController($csrf, new BiblioRepository($pdo));
+
+        $res = $pageController->adminKohaSync([
+            'path' => '/admin/koha-sync',
+            'user' => ['id' => 1, 'username' => 'admin', 'full_name' => 'Admin', 'role' => 'admin'],
+        ]);
+
+        $this->assertSame(200, $res->getStatusCode());
+        $html = (string) $res->getRawBody();
+        $this->assertStringContainsString('data-admin-page="koha-sync"', $html);
+        $this->assertStringContainsString('id="kohaSyncSettingsForm"', $html);
+        $this->assertStringContainsString('id="kohaSettingsFeedback"', $html);
+        $this->assertTrue(preg_match('#/assets/js/api\.js\?v=\d+#', $html) === 1, 'Expected cache-busted api.js?v=...');
+        $this->assertTrue(preg_match('#/assets/js/admin-dashboard\.js\?v=\d+#', $html) === 1, 'Expected cache-busted admin-dashboard.js?v=...');
+        $this->assertTrue(preg_match('#/assets/css/app\.css\?v=\d+#', $html) === 1, 'Expected cache-busted app.css?v=...');
     }
 }

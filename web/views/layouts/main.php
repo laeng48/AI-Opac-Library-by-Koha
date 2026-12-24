@@ -94,7 +94,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     <?php endforeach; ?>
 
     <!-- Custom Design System -->
-    <link href="<?= $e($base . '/assets/css/app.css') ?>" rel="stylesheet">
+    <link href="<?= $e(isset($assetUrl) ? $assetUrl('/assets/css/app.css') : ($base . '/assets/css/app.css')) ?>" rel="stylesheet">
 </head>
 <body>
 <?php
@@ -635,12 +635,12 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     <?php endforeach; ?>
 
     <!-- Core App JS -->
-    <script src="<?= $e($base . '/assets/js/api.js') ?>"></script>
-    <script src="<?= $e($base . '/assets/js/tracker.js') ?>"></script>
-    <script src="<?= $e($base . '/assets/js/ai-chat.js') ?>"></script>
-    <script src="<?= $e($base . '/assets/js/academic-tools.js') ?>"></script>
+    <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/api.js') : ($base . '/assets/js/api.js')) ?>"></script>
+    <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/tracker.js') : ($base . '/assets/js/tracker.js')) ?>"></script>
+    <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/ai-chat.js') : ($base . '/assets/js/ai-chat.js')) ?>"></script>
+    <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/academic-tools.js') : ($base . '/assets/js/academic-tools.js')) ?>"></script>
     <?php if ($active === 'home'): ?>
-        <script src="<?= $e($base . '/assets/js/discovery-hub.js') ?>"></script>
+        <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/discovery-hub.js') : ($base . '/assets/js/discovery-hub.js')) ?>"></script>
     <?php endif; ?>
 
     <!-- Reusable Rating Modal, Member Notification Bell & PDPA Onboarding Logic -->
@@ -878,7 +878,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     </script>
 
     <?php foreach ($scripts as $scriptPath): ?>
-        <script src="<?= $e($base . $scriptPath) ?>"></script>
+        <script src="<?= $e(isset($assetUrl) ? $assetUrl($scriptPath) : ($base . $scriptPath)) ?>"></script>
     <?php endforeach; ?>
 </body>
 </html>

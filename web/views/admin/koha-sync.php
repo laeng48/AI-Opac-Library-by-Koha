@@ -164,6 +164,8 @@ $base = rtrim($baseUrl ?? '', '/');
                         </div>
                     </div>
 
+                    <div id="kohaSettingsFeedback" class="alert py-2 px-3 small mb-3 d-none" role="status" aria-live="polite"></div>
+
                     <div class="d-flex align-items-center justify-content-end gap-2">
                         <button type="submit" id="btnSaveKohaSettings" class="btn btn-primary btn-sm rounded-pill px-4">
                             <span id="kohaSaveSpinner" class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>

@@ -605,6 +605,21 @@ final class PageController
 
         $e = static fn (mixed $value): string => self::e($value);
         $baseUrl = $data['baseUrl'] ?? $this->resolveBaseUrl();
+        $publicDir = dirname($this->viewsDir) . DIRECTORY_SEPARATOR . 'public';
+        $assetUrl = static function (string $assetPath) use ($baseUrl, $publicDir): string {
+            $base = rtrim((string) $baseUrl, '/');
+            $normalized = '/' . ltrim($assetPath, '/');
+            $cleanPath = (string) (parse_url($normalized, PHP_URL_PATH) ?: $normalized);
+            $fullPath = $publicDir . str_replace('/', DIRECTORY_SEPARATOR, $cleanPath);
+            $url = $base . $normalized;
+            if (is_file($fullPath)) {
+                $mtime = @filemtime($fullPath);
+                if (is_int($mtime) && $mtime > 0) {
+                    $url .= (str_contains($url, '?') ? '&' : '?') . 'v=' . $mtime;
+                }
+            }
+            return $url;
+        };
         $locale = is_string($data['locale'] ?? null)
             ? (I18n::normalizeLocale($data['locale']) ?? I18n::DEFAULT_LOCALE)
             : I18n::detectLocale();
