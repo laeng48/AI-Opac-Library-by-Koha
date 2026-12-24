@@ -17,6 +17,41 @@ declare(strict_types=1);
 $base = rtrim($baseUrl ?? '', '/');
 $currentUser = is_array($user ?? null) ? $user : [];
 $active = (string) ($activeAdminNav ?? 'dashboard');
+
+$adminNavGroups = [
+    [
+        'id' => 'overview',
+        'label' => 'ภาพรวมและวิเคราะห์',
+        'items' => [
+            ['key' => 'dashboard', 'href' => '/admin/dashboard', 'icon' => 'bi-speedometer2', 'label' => 'Analytics Dashboard'],
+            ['key' => 'zero-results', 'href' => '/admin/zero-results', 'icon' => 'bi-search-heart', 'label' => 'Zero-Result Queries'],
+        ],
+    ],
+    [
+        'id' => 'catalog',
+        'label' => 'ข้อมูลบรรณานุกรม & Koha',
+        'items' => [
+            ['key' => 'marc-import', 'href' => '/admin/marc-import', 'icon' => 'bi-cloud-arrow-up', 'label' => 'MARC 21 Import (.mrc)'],
+            ['key' => 'koha-sync', 'href' => '/admin/koha-sync', 'icon' => 'bi-arrow-repeat', 'label' => 'Koha Auto-Sync'],
+        ],
+    ],
+    [
+        'id' => 'community',
+        'label' => 'ชุมชนและผู้ใช้',
+        'items' => [
+            ['key' => 'community', 'href' => '/admin/community', 'icon' => 'bi-chat-square-heart', 'label' => 'ข่าว & รีวิว (Community)'],
+            ['key' => 'users', 'href' => '/admin/users', 'icon' => 'bi-people', 'label' => 'จัดการผู้ใช้งาน (RBAC)'],
+        ],
+    ],
+    [
+        'id' => 'ai',
+        'label' => 'ระบบ AI',
+        'items' => [
+            ['key' => 'ai-training', 'href' => '/admin/ai-training', 'icon' => 'bi-cpu', 'label' => 'AI Training & Reranker'],
+            ['key' => 'system', 'href' => '/admin/system', 'icon' => 'bi-hdd-rack', 'label' => 'System & AI Models'],
+        ],
+    ],
+];
 ?>
 <!DOCTYPE html>
 <html lang="th" data-bs-theme="light">
@@ -108,31 +143,32 @@ $active = (string) ($activeAdminNav ?? 'dashboard');
                 </div>
             </a>
 
-            <nav class="d-flex flex-column gap-1 flex-grow-1" aria-label="เมนูผู้ดูแลระบบ">
-                <a class="opac-admin-nav-link <?= $active === 'dashboard' ? 'active' : '' ?>" href="<?= $e($base . '/admin/dashboard') ?>">
-                    <i class="bi bi-speedometer2"></i><span>Analytics Dashboard</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'marc-import' ? 'active' : '' ?>" href="<?= $e($base . '/admin/marc-import') ?>">
-                    <i class="bi bi-cloud-arrow-up"></i><span>MARC 21 Import (.mrc)</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'koha-sync' ? 'active' : '' ?>" href="<?= $e($base . '/admin/koha-sync') ?>">
-                    <i class="bi bi-arrow-repeat"></i><span>Koha Auto-Sync</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'ai-training' ? 'active' : '' ?>" href="<?= $e($base . '/admin/ai-training') ?>">
-                    <i class="bi bi-cpu"></i><span>AI Training &amp; Reranker</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'zero-results' ? 'active' : '' ?>" href="<?= $e($base . '/admin/zero-results') ?>">
-                    <i class="bi bi-search-heart"></i><span>Zero-Result Queries</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'community' ? 'active' : '' ?>" href="<?= $e($base . '/admin/community') ?>">
-                    <i class="bi bi-chat-square-heart"></i><span>ข่าว &amp; รีวิว (Community)</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'users' ? 'active' : '' ?>" href="<?= $e($base . '/admin/users') ?>">
-                    <i class="bi bi-people"></i><span>จัดการผู้ใช้งาน (RBAC)</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'system' ? 'active' : '' ?>" href="<?= $e($base . '/admin/system') ?>">
-                    <i class="bi bi-hdd-rack"></i><span>System &amp; AI Models</span>
-                </a>
+            <nav class="d-flex flex-column gap-2 flex-grow-1" aria-label="เมนูผู้ดูแลระบบ">
+                <?php foreach ($adminNavGroups as $group): ?>
+                    <?php $collapseId = 'adminGroupDesktop_' . $group['id']; ?>
+                    <div class="opac-admin-nav-group">
+                        <button
+                            type="button"
+                            class="opac-admin-group-toggle"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#<?= $e($collapseId) ?>"
+                            aria-expanded="true"
+                            aria-controls="<?= $e($collapseId) ?>"
+                        >
+                            <span><?= $e($group['label']) ?></span>
+                            <i class="bi bi-chevron-down opac-admin-group-chevron" aria-hidden="true"></i>
+                        </button>
+                        <div class="collapse show" id="<?= $e($collapseId) ?>">
+                            <div class="d-flex flex-column gap-1 mt-1">
+                                <?php foreach ($group['items'] as $item): ?>
+                                    <a class="opac-admin-nav-link <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= $e($base . $item['href']) ?>" <?= $active === $item['key'] ? 'aria-current="page"' : '' ?>>
+                                        <i class="bi <?= $e($item['icon']) ?>"></i><span><?= $e($item['label']) ?></span>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
             </nav>
 
             <div class="pt-3 border-top">
@@ -148,32 +184,33 @@ $active = (string) ($activeAdminNav ?? 'dashboard');
                 <h5 class="offcanvas-title fw-bold" id="opacAdminMobileSidebarLabel">AI OPAC Admin</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="ปิด"></button>
             </div>
-            <div class="offcanvas-body d-flex flex-column gap-1">
-                <a class="opac-admin-nav-link <?= $active === 'dashboard' ? 'active' : '' ?>" href="<?= $e($base . '/admin/dashboard') ?>">
-                    <i class="bi bi-speedometer2"></i><span>Analytics Dashboard</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'marc-import' ? 'active' : '' ?>" href="<?= $e($base . '/admin/marc-import') ?>">
-                    <i class="bi bi-cloud-arrow-up"></i><span>MARC 21 Import (.mrc)</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'koha-sync' ? 'active' : '' ?>" href="<?= $e($base . '/admin/koha-sync') ?>">
-                    <i class="bi bi-arrow-repeat"></i><span>Koha Auto-Sync</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'ai-training' ? 'active' : '' ?>" href="<?= $e($base . '/admin/ai-training') ?>">
-                    <i class="bi bi-cpu"></i><span>AI Training &amp; Reranker</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'zero-results' ? 'active' : '' ?>" href="<?= $e($base . '/admin/zero-results') ?>">
-                    <i class="bi bi-search-heart"></i><span>Zero-Result Queries</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'community' ? 'active' : '' ?>" href="<?= $e($base . '/admin/community') ?>">
-                    <i class="bi bi-chat-square-heart"></i><span>ข่าว &amp; รีวิว (Community)</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'users' ? 'active' : '' ?>" href="<?= $e($base . '/admin/users') ?>">
-                    <i class="bi bi-people"></i><span>จัดการผู้ใช้งาน (RBAC)</span>
-                </a>
-                <a class="opac-admin-nav-link <?= $active === 'system' ? 'active' : '' ?>" href="<?= $e($base . '/admin/system') ?>">
-                    <i class="bi bi-hdd-rack"></i><span>System &amp; AI Models</span>
-                </a>
-                <hr>
+            <div class="offcanvas-body d-flex flex-column gap-2">
+                <?php foreach ($adminNavGroups as $group): ?>
+                    <?php $mobileCollapseId = 'adminGroupMobile_' . $group['id']; ?>
+                    <div class="opac-admin-nav-group">
+                        <button
+                            type="button"
+                            class="opac-admin-group-toggle"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#<?= $e($mobileCollapseId) ?>"
+                            aria-expanded="true"
+                            aria-controls="<?= $e($mobileCollapseId) ?>"
+                        >
+                            <span><?= $e($group['label']) ?></span>
+                            <i class="bi bi-chevron-down opac-admin-group-chevron" aria-hidden="true"></i>
+                        </button>
+                        <div class="collapse show" id="<?= $e($mobileCollapseId) ?>">
+                            <div class="d-flex flex-column gap-1 mt-1">
+                                <?php foreach ($group['items'] as $item): ?>
+                                    <a class="opac-admin-nav-link <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= $e($base . $item['href']) ?>" <?= $active === $item['key'] ? 'aria-current="page"' : '' ?>>
+                                        <i class="bi <?= $e($item['icon']) ?>"></i><span><?= $e($item['label']) ?></span>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+                <hr class="my-2">
                 <a class="opac-admin-nav-link" href="<?= $e($base . '/') ?>">
                     <i class="bi bi-arrow-left-circle"></i><span>กลับไปหน้า OPAC</span>
                 </a>

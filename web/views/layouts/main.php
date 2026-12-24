@@ -97,85 +97,175 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     <link href="<?= $e($base . '/assets/css/app.css') ?>" rel="stylesheet">
 </head>
 <body>
+<?php
+    $isHomeActive = $active === 'home';
+    $isCourseReservesActive = $active === 'course_reserves' || $active === 'course-reserves';
+    $isSerialsActive = $active === 'serials';
+    $isResourcesActive = $isCourseReservesActive || $isSerialsActive;
+    $isListsActive = $active === 'lists' || $active === 'reading_lists';
+    $isMyLibraryActive = in_array($active, ['member', 'checkouts', 'holds', 'lists', 'reading_lists', 'bookmarks', 'interests', 'history'], true);
+?>
     <!-- Top Responsive Navigation Bar -->
-    <nav class="navbar navbar-expand-xl opac-navbar sticky-top">
+    <nav class="navbar navbar-expand-lg opac-navbar sticky-top">
         <div class="container-xl">
             <a class="navbar-brand opac-brand" href="<?= $e($base . '/') ?>">
                 <span class="opac-brand-icon" aria-hidden="true"><i class="bi bi-book-half"></i></span>
-                <span>AI Library OPAC</span>
+                <span><?= $e($tr('nav.brand', 'AI Library OPAC', 'AI Library OPAC')) ?></span>
             </a>
 
-            <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#opacMainNav" aria-controls="opacMainNav" aria-expanded="false" aria-label="สลับเมนูนำทาง">
+            <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#opacMainNav" aria-controls="opacMainNav" aria-expanded="false" aria-label="<?= $e($activeLocale === 'en' ? 'Toggle navigation' : 'สลับเมนูนำทาง') ?>">
                 <span class="navbar-toggler-icon"></span>
             </button>
 
             <div class="collapse navbar-collapse" id="opacMainNav">
-                <ul class="navbar-nav me-auto mb-2 mb-xl-0 ms-xl-3 gap-1">
+                <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3 gap-1">
+                    <!-- 1. Home / Search -->
                     <li class="nav-item">
-                        <a class="nav-link opac-nav-link <?= $active === 'home' ? 'active' : '' ?>" href="<?= $e($base . '/') ?>">
+                        <a class="nav-link opac-nav-link <?= $isHomeActive ? 'active' : '' ?>" href="<?= $e($base . '/') ?>" <?= $isHomeActive ? 'aria-current="page"' : '' ?>>
                             <i class="bi bi-search"></i><span><?= $e($tr('nav.search', 'สืบค้น', 'Search')) ?></span>
                         </a>
                     </li>
-                    <li class="nav-item">
-                        <a class="nav-link opac-nav-link <?= ($active === 'course_reserves' || $active === 'course-reserves') ? 'active' : '' ?>" href="<?= $e($base . '/course-reserves') ?>">
-                            <i class="bi bi-mortarboard"></i><span><?= $e($tr('nav.course_reserves', 'หนังสือสำรองรายวิชา', 'Course Reserves')) ?></span>
+
+                    <!-- 2. Resources & Services Dropdown -->
+                    <li class="nav-item dropdown">
+                        <a
+                            class="nav-link opac-nav-link dropdown-toggle <?= $isResourcesActive ? 'active' : '' ?>"
+                            href="#"
+                            id="opacResourcesDropdown"
+                            role="button"
+                            data-bs-toggle="dropdown"
+                            aria-expanded="false"
+                        >
+                            <i class="bi bi-grid-3x3-gap"></i><span><?= $e($tr('nav.resources', 'ทรัพยากรและบริการ', 'Resources & Services')) ?></span>
                         </a>
+                        <ul class="dropdown-menu opac-dropdown-menu opac-dropdown-menu-wide" aria-labelledby="opacResourcesDropdown">
+                            <li>
+                                <a class="dropdown-item opac-dropdown-item <?= $isCourseReservesActive ? 'active' : '' ?>" href="<?= $e($base . '/course-reserves') ?>">
+                                    <span class="opac-dropdown-icon"><i class="bi bi-mortarboard"></i></span>
+                                    <span class="opac-dropdown-text">
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.course_reserves', 'หนังสือสำรองรายวิชา', 'Course Reserves')) ?></span>
+                                        <span class="opac-dropdown-sub"><?= $e($tr('nav.course_reserves_desc', 'รายชื่อหนังสือประกอบการเรียนแต่ละวิชา', 'Required & recommended course readings')) ?></span>
+                                    </span>
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item opac-dropdown-item <?= $isSerialsActive ? 'active' : '' ?>" href="<?= $e($base . '/serials') ?>">
+                                    <span class="opac-dropdown-icon"><i class="bi bi-journals"></i></span>
+                                    <span class="opac-dropdown-text">
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.serials', 'วารสารห้องสมุด', 'Library Serials')) ?></span>
+                                        <span class="opac-dropdown-sub"><?= $e($tr('nav.serials_desc', 'วารสารวิชาการและฉบับล่าสุดในห้องสมุด', 'Academic journals & latest issues')) ?></span>
+                                    </span>
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider my-2"></li>
+                            <li>
+                                <button
+                                    type="button"
+                                    class="dropdown-item opac-dropdown-item"
+                                    data-bs-toggle="offcanvas"
+                                    data-bs-target="#opacAiChatDrawer"
+                                    aria-controls="opacAiChatDrawer"
+                                >
+                                    <span class="opac-dropdown-icon opac-dropdown-icon-accent"><i class="bi bi-stars"></i></span>
+                                    <span class="opac-dropdown-text">
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.ai_librarian', 'ผู้ช่วยบรรณารักษ์ AI', 'AI Librarian Assistant')) ?></span>
+                                        <span class="opac-dropdown-sub"><?= $e($tr('nav.ai_librarian_desc', 'ถาม-ตอบและค้นหาหนังสือด้วยภาษาธรรมชาติ', 'Ask questions & discover books naturally')) ?></span>
+                                    </span>
+                                </button>
+                            </li>
+                        </ul>
                     </li>
-                    <li class="nav-item">
-                        <a class="nav-link opac-nav-link <?= $active === 'serials' ? 'active' : '' ?>" href="<?= $e($base . '/serials') ?>">
-                            <i class="bi bi-journals"></i><span><?= $e($tr('nav.serials', 'วารสาร', 'Serials')) ?></span>
-                        </a>
-                    </li>
+
+                    <!-- 3. My Library Dropdown (Logged-in Users) -->
                     <?php if ($currentUser !== null): ?>
-                        <li class="nav-item">
-                            <a class="nav-link opac-nav-link <?= $active === 'member' ? 'active' : '' ?>" href="<?= $e($base . '/member/dashboard') ?>">
-                                <i class="bi bi-stars"></i><span><?= $e($tr('nav.recommended', 'แนะนำสำหรับคุณ', 'For You')) ?></span>
+                        <li class="nav-item dropdown">
+                            <a
+                                class="nav-link opac-nav-link dropdown-toggle <?= $isMyLibraryActive ? 'active' : '' ?>"
+                                href="#"
+                                id="opacMyLibraryDropdown"
+                                role="button"
+                                data-bs-toggle="dropdown"
+                                aria-expanded="false"
+                            >
+                                <i class="bi bi-bookmarks"></i><span><?= $e($tr('nav.my_library', 'ห้องสมุดของฉัน', 'My Library')) ?></span>
                             </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link opac-nav-link <?= ($active === 'lists' || $active === 'reading_lists') ? 'active' : '' ?>" href="<?= $e($base . '/member/lists') ?>">
-                                <i class="bi bi-collection"></i><span><?= $e($tr('nav.reading_lists', 'รายการอ่าน', 'Reading Lists')) ?></span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link opac-nav-link <?= $active === 'bookmarks' ? 'active' : '' ?>" href="<?= $e($base . '/member/bookmarks') ?>">
-                                <i class="bi bi-bookmark-heart"></i><span><?= $e($tr('nav.bookmarks', 'ที่บันทึก', 'Bookmarks')) ?></span>
-                            </a>
-                        </li>
-                    <?php endif; ?>
-                    <?php if ($userRole === 'admin'): ?>
-                        <li class="nav-item">
-                            <a class="nav-link opac-nav-link <?= $active === 'admin' ? 'active' : '' ?>" href="<?= $e($base . '/admin/dashboard') ?>">
-                                <i class="bi bi-speedometer2"></i><span><?= $e($tr('nav.admin', 'ผู้ดูแลระบบ', 'Admin')) ?></span>
-                            </a>
+                            <ul class="dropdown-menu opac-dropdown-menu opac-dropdown-menu-library" aria-labelledby="opacMyLibraryDropdown">
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'member' ? 'active' : '' ?>" href="<?= $e($base . '/member/dashboard') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-grid-1x2"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.member_dashboard', 'แดชบอร์ดสมาชิก', 'Member Dashboard')) ?></span>
+                                    </a>
+                                </li>
+                                <li><hr class="dropdown-divider my-1"></li>
+                                <li class="dropdown-header opac-dropdown-header"><?= $e($tr('nav.group_circulation', 'การยืมและการจอง', 'Loans & Holds')) ?></li>
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'checkouts' ? 'active' : '' ?>" href="<?= $e($base . '/member/checkouts') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-journal-bookmark-fill"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.checkouts', 'รายการที่กำลังยืม', 'Current Checkouts')) ?></span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'holds' ? 'active' : '' ?>" href="<?= $e($base . '/member/holds') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-calendar-check"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.holds', 'รายการจองหนังสือ', 'My Holds')) ?></span>
+                                    </a>
+                                </li>
+                                <li><hr class="dropdown-divider my-1"></li>
+                                <li class="dropdown-header opac-dropdown-header"><?= $e($tr('nav.group_collections', 'รายการและประวัติ', 'Lists & History')) ?></li>
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $isListsActive ? 'active' : '' ?>" href="<?= $e($base . '/member/lists') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-collection"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.reading_lists', 'รายการอ่านของฉัน', 'My Reading Lists')) ?></span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'bookmarks' ? 'active' : '' ?>" href="<?= $e($base . '/member/bookmarks') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-bookmark-heart"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.bookmarks', 'หนังสือที่บันทึกไว้', 'Saved Books')) ?></span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'interests' ? 'active' : '' ?>" href="<?= $e($base . '/member/interests') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-tags"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.interests', 'หัวข้อที่สนใจ', 'Interests')) ?></span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'history' ? 'active' : '' ?>" href="<?= $e($base . '/member/history') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-clock-history"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.history', 'ประวัติการสืบค้น', 'Search History')) ?></span>
+                                    </a>
+                                </li>
+                            </ul>
                         </li>
                     <?php endif; ?>
                 </ul>
 
-                <div class="d-flex align-items-center gap-2 flex-nowrap mt-2 mt-xl-0">
+                <!-- Right Utility Controls -->
+                <div class="d-flex align-items-center gap-2 flex-nowrap mt-2 mt-lg-0 opac-nav-utils">
+                    <button
+                        type="button"
+                        class="btn btn-outline-primary btn-sm rounded-pill px-3 text-nowrap d-inline-flex align-items-center gap-1"
+                        data-bs-toggle="offcanvas"
+                        data-bs-target="#opacAiChatDrawer"
+                        aria-controls="opacAiChatDrawer"
+                    >
+                        <i class="bi bi-stars"></i><span><?= $e($tr('nav.ai_assistant', 'ผู้ช่วย AI', 'AI Assistant')) ?></span>
+                    </button>
+
                     <button
                         type="button"
                         id="opacCartNavBtn"
-                        class="btn btn-outline-secondary btn-sm rounded-pill px-2 px-sm-3 position-relative text-nowrap"
+                        class="btn btn-outline-secondary btn-sm rounded-circle position-relative opac-nav-icon-btn"
                         data-bs-toggle="offcanvas"
                         data-bs-target="#opacBookCartDrawer"
                         aria-controls="opacBookCartDrawer"
                         title="<?= $e($tr('cart.title', 'ตะกร้าหนังสือ (Book Cart)', 'Book Cart')) ?>"
                         aria-label="<?= $e($tr('cart.title', 'ตะกร้าหนังสือ', 'Book Cart')) ?>"
                     >
-                        <i class="bi bi-cart3"></i><span class="d-none d-md-inline ms-1"><?= $e($tr('nav.cart', 'ตะกร้า', 'Cart')) ?></span>
-                        <span id="opacCartBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary d-none" style="font-size: 0.65rem;">0</span>
+                        <i class="bi bi-cart3"></i>
+                        <span id="opacCartBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary d-none" style="font-size: 0.62rem;">0</span>
                     </button>
-
-                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 text-nowrap" data-bs-toggle="offcanvas" data-bs-target="#opacAiChatDrawer" aria-controls="opacAiChatDrawer">
-                        <i class="bi bi-chat-dots-fill me-1"></i><?= $e($tr('nav.ai_assistant', 'ผู้ช่วย AI', 'AI Assistant')) ?>
-                    </button>
-
-                    <!-- TH / EN Language Switcher -->
-                    <div class="btn-group btn-group-sm" role="group" id="opacLocaleSwitcher" aria-label="<?= $e($tr('nav.language', 'สลับภาษา', 'Switch language')) ?>">
-                        <button type="button" class="btn <?= $activeLocale === 'th' ? 'btn-primary' : 'btn-outline-secondary' ?> px-2" data-set-locale="th" aria-pressed="<?= $activeLocale === 'th' ? 'true' : 'false' ?>">TH</button>
-                        <button type="button" class="btn <?= $activeLocale === 'en' ? 'btn-primary' : 'btn-outline-secondary' ?> px-2" data-set-locale="en" aria-pressed="<?= $activeLocale === 'en' ? 'true' : 'false' ?>">EN</button>
-                    </div>
 
                     <?php if ($currentUser !== null): ?>
                         <!-- Member Notification Bell Dropdown -->
@@ -183,44 +273,55 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                             <button
                                 type="button"
                                 id="opacNotifBellBtn"
-                                class="btn btn-outline-secondary btn-sm rounded-circle position-relative"
-                                style="width: 2.15rem; height: 2.15rem;"
+                                class="btn btn-outline-secondary btn-sm rounded-circle position-relative opac-nav-icon-btn"
                                 data-bs-toggle="dropdown"
                                 data-bs-auto-close="outside"
                                 aria-expanded="false"
-                                aria-label="การแจ้งเตือนหนังสือใหม่"
-                                title="การแจ้งเตือนหนังสือใหม่"
+                                aria-label="<?= $e($activeLocale === 'en' ? 'New book notifications' : 'การแจ้งเตือนหนังสือใหม่') ?>"
+                                title="<?= $e($activeLocale === 'en' ? 'New book notifications' : 'การแจ้งเตือนหนังสือใหม่') ?>"
                             >
                                 <i class="bi bi-bell-fill"></i>
-                                <span id="opacNotifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size: 0.65rem;">0</span>
+                                <span id="opacNotifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size: 0.62rem;">0</span>
                             </button>
-                            <div class="dropdown-menu dropdown-menu-end shadow p-0" style="width: min(340px, 92vw);" aria-labelledby="opacNotifBellBtn">
+                            <div class="dropdown-menu dropdown-menu-end opac-dropdown-menu p-0" style="width: min(340px, 92vw);" aria-labelledby="opacNotifBellBtn">
                                 <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
-                                    <span class="fw-semibold small"><i class="bi bi-bell me-1 text-primary"></i>แจ้งเตือนหนังสือใหม่</span>
-                                    <button type="button" id="opacNotifMarkAllBtn" class="btn btn-link btn-sm p-0 text-decoration-none small">อ่านทั้งหมด</button>
+                                    <span class="fw-semibold small"><i class="bi bi-bell me-1 text-primary"></i><?= $e($activeLocale === 'en' ? 'New Book Alerts' : 'แจ้งเตือนหนังสือใหม่') ?></span>
+                                    <button type="button" id="opacNotifMarkAllBtn" class="btn btn-link btn-sm p-0 text-decoration-none small"><?= $e($activeLocale === 'en' ? 'Mark all read' : 'อ่านทั้งหมด') ?></button>
                                 </div>
                                 <div id="opacNotifList" class="list-group list-group-flush" style="max-height: 20rem; overflow-y: auto;">
-                                    <div class="p-3 text-center text-body-secondary small">กำลังโหลดการแจ้งเตือน...</div>
+                                    <div class="p-3 text-center text-body-secondary small"><?= $e($activeLocale === 'en' ? 'Loading notifications...' : 'กำลังโหลดการแจ้งเตือน...') ?></div>
                                 </div>
                                 <div class="px-3 py-2 border-top text-center">
-                                    <a href="<?= $e($base . '/member/interests') ?>" class="small text-decoration-none">จัดการหัวข้อแจ้งเตือน</a>
+                                    <a href="<?= $e($base . '/member/interests') ?>" class="small text-decoration-none"><?= $e($activeLocale === 'en' ? 'Manage alert topics' : 'จัดการหัวข้อแจ้งเตือน') ?></a>
                                 </div>
                             </div>
                         </div>
                     <?php endif; ?>
 
-                    <button type="button" id="opacThemeToggle" class="btn btn-outline-secondary btn-sm rounded-circle" style="width: 2.15rem; height: 2.15rem;" title="สลับโหมดสว่าง/มืด" aria-label="สลับโหมดสว่าง/มืด">
+                    <!-- TH / EN Language Switcher -->
+                    <div class="btn-group btn-group-sm opac-locale-group" role="group" id="opacLocaleSwitcher" aria-label="<?= $e($tr('nav.language', 'สลับภาษา', 'Switch language')) ?>">
+                        <button type="button" class="btn <?= $activeLocale === 'th' ? 'btn-primary' : 'btn-outline-secondary' ?> px-2" data-set-locale="th" aria-pressed="<?= $activeLocale === 'th' ? 'true' : 'false' ?>">TH</button>
+                        <button type="button" class="btn <?= $activeLocale === 'en' ? 'btn-primary' : 'btn-outline-secondary' ?> px-2" data-set-locale="en" aria-pressed="<?= $activeLocale === 'en' ? 'true' : 'false' ?>">EN</button>
+                    </div>
+
+                    <button type="button" id="opacThemeToggle" class="btn btn-outline-secondary btn-sm rounded-circle opac-nav-icon-btn" title="<?= $e($tr('nav.theme_toggle', 'สลับโหมดสว่าง/มืด', 'Toggle light/dark mode')) ?>" aria-label="<?= $e($tr('nav.theme_toggle', 'สลับโหมดสว่าง/มืด', 'Toggle light/dark mode')) ?>">
                         <i id="opacThemeIcon" class="bi bi-moon-stars-fill"></i>
                     </button>
 
                     <?php if ($currentUser !== null): ?>
                         <div class="dropdown">
-                            <button class="btn btn-primary btn-sm rounded-pill px-3 dropdown-toggle d-inline-flex align-items-center gap-1 text-nowrap" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <button
+                                class="btn btn-primary btn-sm rounded-pill px-3 dropdown-toggle d-inline-flex align-items-center gap-1 text-nowrap"
+                                type="button"
+                                id="opacAccountDropdown"
+                                data-bs-toggle="dropdown"
+                                aria-expanded="false"
+                            >
                                 <i class="bi bi-person-circle"></i>
-                                <span class="text-truncate" style="max-width: 8.5rem;"><?= $e($currentUser['full_name'] ?? $currentUser['username'] ?? 'Member') ?></span>
+                                <span class="text-truncate" style="max-width: 7.5rem;"><?= $e($currentUser['full_name'] ?? $currentUser['username'] ?? 'Member') ?></span>
                             </button>
-                            <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-                                <li class="px-3 py-2 border-bottom">
+                            <ul class="dropdown-menu dropdown-menu-end opac-dropdown-menu" style="min-width: 15.5rem;" aria-labelledby="opacAccountDropdown">
+                                <li class="px-3 py-2 border-bottom mb-1">
                                     <div class="fw-semibold small"><?= $e($currentUser['full_name'] ?? '') ?></div>
                                     <div class="text-body-secondary" style="font-size: 0.78rem;">
                                         <?= $e($currentUser['username'] ?? '') ?>
@@ -232,20 +333,25 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                                         </div>
                                     <?php endif; ?>
                                 </li>
-                                <li><a class="dropdown-item" href="<?= $e($base . '/member/dashboard') ?>"><i class="bi bi-grid me-2"></i>พอร์ทัลสมาชิก</a></li>
-                                <li><a class="dropdown-item" href="<?= $e($base . '/member/checkouts') ?>"><i class="bi bi-journal-bookmark-fill me-2"></i>หนังสือที่กำลังยืม &amp; Renew</a></li>
-                                <li><a class="dropdown-item" href="<?= $e($base . '/member/holds') ?>"><i class="bi bi-calendar-check me-2"></i>รายการจองของฉัน (Koha)</a></li>
-                                <li><a class="dropdown-item" href="<?= $e($base . '/member/lists') ?>"><i class="bi bi-collection me-2"></i>รายการอ่าน (Reading Lists)</a></li>
-                                <li><a class="dropdown-item" href="<?= $e($base . '/member/bookmarks') ?>"><i class="bi bi-bookmark-heart me-2"></i>หนังสือที่บันทึก</a></li>
-                                <li><a class="dropdown-item" href="<?= $e($base . '/member/interests') ?>"><i class="bi bi-tags me-2"></i>หัวข้อที่สนใจ</a></li>
-                                <li><a class="dropdown-item" href="<?= $e($base . '/member/history') ?>"><i class="bi bi-clock-history me-2"></i>ประวัติการค้นหา</a></li>
-                                <?php if ($userRole === 'admin'): ?>
-                                    <li><a class="dropdown-item" href="<?= $e($base . '/admin/dashboard') ?>"><i class="bi bi-shield-lock me-2"></i>Admin Dashboard</a></li>
-                                <?php endif; ?>
-                                <li><hr class="dropdown-divider"></li>
                                 <li>
-                                    <button type="button" id="opacLogoutBtn" class="dropdown-item text-danger">
-                                        <i class="bi bi-box-arrow-right me-2"></i>ออกจากระบบ
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'member' ? 'active' : '' ?>" href="<?= $e($base . '/member/dashboard') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-grid-1x2"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.member_dashboard', 'แดชบอร์ดสมาชิก', 'Member Dashboard')) ?></span>
+                                    </a>
+                                </li>
+                                <?php if ($userRole === 'admin'): ?>
+                                    <li>
+                                        <a class="dropdown-item opac-dropdown-item <?= $active === 'admin' ? 'active' : '' ?>" href="<?= $e($base . '/admin/dashboard') ?>">
+                                            <span class="opac-dropdown-icon opac-dropdown-icon-accent"><i class="bi bi-shield-lock"></i></span>
+                                            <span class="opac-dropdown-title"><?= $e($tr('nav.admin_panel', 'แผงควบคุมผู้ดูแลระบบ', 'Admin Dashboard')) ?></span>
+                                        </a>
+                                    </li>
+                                <?php endif; ?>
+                                <li><hr class="dropdown-divider my-1"></li>
+                                <li>
+                                    <button type="button" id="opacLogoutBtn" class="dropdown-item opac-dropdown-item text-danger">
+                                        <span class="opac-dropdown-icon opac-dropdown-icon-danger"><i class="bi bi-box-arrow-right"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.logout', 'ออกจากระบบ', 'Sign Out')) ?></span>
                                     </button>
                                 </li>
                             </ul>
