@@ -904,27 +904,78 @@ final class EngagementRepository
     }
 
     /**
+     * Normalize a shelf_map_zones row and defend against Windows PowerShell pipe
+     * UTF-8 corruption (3+ consecutive '?' characters) by substituting the clean
+     * built-in UTF-8 default for that zone_code.
+     *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
     private static function formatZoneRow(array $row): array
     {
+        $zoneCode = (string) ($row['zone_code'] ?? '');
+        $default = self::defaultShelfZonesByCode()[$zoneCode] ?? null;
+
+        $zoneNameTh = (string) ($row['zone_name_th'] ?? '');
+        $zoneNameEn = $row['zone_name_en'] ?? null;
+        $locationKeyword = $row['location_keyword'] ?? null;
+        $descriptionTh = $row['description_th'] ?? null;
+        $descriptionEn = $row['description_en'] ?? null;
+
+        if ($default !== null) {
+            if (self::hasCorruptedEncoding($zoneNameTh)) {
+                $zoneNameTh = (string) $default['zone_name_th'];
+            }
+            if (is_string($zoneNameEn) && self::hasCorruptedEncoding($zoneNameEn)) {
+                $zoneNameEn = $default['zone_name_en'];
+            }
+            if (is_string($locationKeyword) && self::hasCorruptedEncoding($locationKeyword)) {
+                $locationKeyword = $default['location_keyword'];
+            }
+            if (is_string($descriptionTh) && self::hasCorruptedEncoding($descriptionTh)) {
+                $descriptionTh = $default['description_th'];
+            }
+            if (is_string($descriptionEn) && self::hasCorruptedEncoding($descriptionEn)) {
+                $descriptionEn = $default['description_en'];
+            }
+        }
+
         return [
             'id' => (int) ($row['id'] ?? 0),
             'branch_code' => $row['branch_code'] ?? null,
             'floor_number' => (int) ($row['floor_number'] ?? 1),
-            'zone_code' => (string) ($row['zone_code'] ?? ''),
-            'zone_name_th' => (string) ($row['zone_name_th'] ?? ''),
-            'zone_name_en' => $row['zone_name_en'] ?? null,
+            'zone_code' => $zoneCode,
+            'zone_name_th' => $zoneNameTh,
+            'zone_name_en' => $zoneNameEn,
             'call_prefix_start' => (string) ($row['call_prefix_start'] ?? ''),
             'call_prefix_end' => (string) ($row['call_prefix_end'] ?? ''),
-            'location_keyword' => $row['location_keyword'] ?? null,
+            'location_keyword' => $locationKeyword,
             'map_x' => (int) ($row['map_x'] ?? 50),
             'map_y' => (int) ($row['map_y'] ?? 50),
-            'description_th' => $row['description_th'] ?? null,
-            'description_en' => $row['description_en'] ?? null,
+            'description_th' => $descriptionTh,
+            'description_en' => $descriptionEn,
             'is_active' => !array_key_exists('is_active', $row) || !empty($row['is_active']),
         ];
+    }
+
+    /**
+     * Detect 3+ consecutive question marks indicating UTF-8 corruption (e.g. PowerShell pipe mangling).
+     */
+    private static function hasCorruptedEncoding(string $value): bool
+    {
+        return str_contains($value, '???');
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private static function defaultShelfZonesByCode(): array
+    {
+        $indexed = [];
+        foreach (self::defaultShelfZones() as $zone) {
+            $indexed[(string) $zone['zone_code']] = $zone;
+        }
+        return $indexed;
     }
 
     /**

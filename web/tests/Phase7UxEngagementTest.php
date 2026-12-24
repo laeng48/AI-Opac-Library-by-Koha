@@ -234,4 +234,58 @@ final class Phase7UxEngagementTest extends TestCase
         $this->assertSame(200, $okLoc->getStatusCode());
         $this->assertSame('en', $okLoc->getPayload()['data']['locale']);
     }
+
+    public function testShelfMapSubstitutesCleanUtf8DefaultsWhenDbRowsAreCorrupted(): void
+    {
+        $pdo = new InMemoryOpacPdo();
+        $pdo->shelfMapZones = [
+            [
+                'id' => 3,
+                'branch_code' => null,
+                'floor_number' => 2,
+                'zone_code' => 'FL2-LC-JQ',
+                'zone_name_th' => '???????????????????????? J???Q (?????????)',
+                'zone_name_en' => 'LC Zone J???Q (Political Science, Law, Literature & Science)',
+                'call_prefix_start' => 'J',
+                'call_prefix_end' => 'Q',
+                'location_keyword' => 'FL2,FLOOR2,SCIENCE,LAW',
+                'map_x' => 28,
+                'map_y' => 48,
+                'description_th' => '???????????? 2: ???????? J???Q',
+                'description_en' => 'Floor 2 West Wing: LC Classes J???Q',
+                'is_active' => 1,
+            ],
+            [
+                'id' => 99,
+                'branch_code' => null,
+                'floor_number' => 4,
+                'zone_code' => 'FL4-CUSTOM',
+                'zone_name_th' => 'โซนหนังสือหายาก',
+                'zone_name_en' => 'Rare Books Zone',
+                'call_prefix_start' => 'RARE',
+                'call_prefix_end' => 'RARE',
+                'location_keyword' => 'RARE',
+                'map_x' => 50,
+                'map_y' => 50,
+                'description_th' => 'ชั้น 4: หนังสือหายาก',
+                'description_en' => 'Floor 4: Rare books.',
+                'is_active' => 1,
+            ],
+        ];
+
+        $repo = new EngagementRepository($pdo);
+        $zones = $repo->listActiveShelfZones();
+
+        $this->assertCount(2, $zones);
+        $this->assertSame('FL2-LC-JQ', $zones[0]['zone_code']);
+        $this->assertStringNotContainsString('???', (string) $zones[0]['zone_name_th']);
+        $this->assertStringContainsString('โซนหนังสือหมวด J–Q', (string) $zones[0]['zone_name_th']);
+        $this->assertStringNotContainsString('???', (string) $zones[0]['zone_name_en']);
+        $this->assertStringContainsString('J–Q', (string) $zones[0]['zone_name_en']);
+        $this->assertStringNotContainsString('???', (string) $zones[0]['description_th']);
+        $this->assertStringNotContainsString('???', (string) $zones[0]['description_en']);
+
+        // Valid custom zone remains untouched
+        $this->assertSame('โซนหนังสือหายาก', $zones[1]['zone_name_th']);
+    }
 }

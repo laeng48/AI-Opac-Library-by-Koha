@@ -360,14 +360,14 @@ DOCKER_MODE=true BACKUP_DIR=/var/backups/opac /opt/opac/scripts/backup.sh
    - `SESSION_COOKIE_SECURE=false` (local HTTP only)
    - `DB_HOST=127.0.0.1`, `DB_NAME=opac_ai`, `DB_USER=root`, `DB_PASS=` (or your local MySQL user)
    - `VECTOR_BACKEND=faiss` (if running without Qdrant locally)
-4. **Create MySQL Schema:** Open phpMyAdmin or MySQL CLI:
+4. **Create MySQL Schema:** Open phpMyAdmin or MySQL CLI (use `SOURCE` with `--default-character-set=utf8mb4` instead of `Get-Content | mysql.exe` so Windows PowerShell 5.1 does not corrupt UTF-8 Thai text):
    ```powershell
-   C:\xampp\mysql\bin\mysql.exe -u root -e "CREATE DATABASE IF NOT EXISTS opac_ai CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-   Get-Content C:\xampp\htdocs\opac\database\migrations\001_init_schema.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
-   Get-Content C:\xampp\htdocs\opac\database\migrations\002_add_koha_patron_link.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
-   Get-Content C:\xampp\htdocs\opac\database\migrations\003_phase1_academic_tools.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
-   Get-Content C:\xampp\htdocs\opac\database\migrations\004_phase2_koha_auto_sync.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
-   Get-Content C:\xampp\htdocs\opac\database\migrations\005_phase3_ux_engagement.sql | C:\xampp\mysql\bin\mysql.exe -u root opac_ai
+   C:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root -e "CREATE DATABASE IF NOT EXISTS opac_ai CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+   C:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root opac_ai -e "SOURCE C:/xampp/htdocs/opac/database/migrations/001_init_schema.sql"
+   C:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root opac_ai -e "SOURCE C:/xampp/htdocs/opac/database/migrations/002_add_koha_patron_link.sql"
+   C:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root opac_ai -e "SOURCE C:/xampp/htdocs/opac/database/migrations/003_phase1_academic_tools.sql"
+   C:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root opac_ai -e "SOURCE C:/xampp/htdocs/opac/database/migrations/004_phase2_koha_auto_sync.sql"
+   C:\xampp\mysql\bin\mysql.exe --default-character-set=utf8mb4 -u root opac_ai -e "SOURCE C:/xampp/htdocs/opac/database/migrations/005_phase3_ux_engagement.sql"
    ```
 5. **Install Composer Autoloader:**
    ```powershell
