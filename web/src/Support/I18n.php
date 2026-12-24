@@ -125,6 +125,26 @@ final class I18n
             'book.similar_books' => 'หนังสือที่คล้ายกัน',
             'book.back_to_search' => 'กลับไปหน้าสืบค้น',
 
+            // MARC 21 Record View
+            'marc.button' => 'MARC 21',
+            'marc.title' => 'ข้อมูลบรรณานุกรม MARC 21',
+            'marc.subtitle' => 'แสดงแท็ก ตัวบ่งชี้ และฟิลด์ย่อยทั้งหมดของระเบียนบรรณานุกรม',
+            'marc.tab_tagged' => 'ตาราง MARC 21',
+            'marc.tab_plain' => 'รูปแบบ MARC ข้อความ',
+            'marc.tab_json' => 'Raw JSON',
+            'marc.filter_placeholder' => 'กรองตาม Tag (เช่น 245, 650, 856) หรือข้อความ...',
+            'marc.col_tag' => 'Tag',
+            'marc.col_field' => 'ชื่อฟิลด์ (Field)',
+            'marc.col_ind' => 'Ind',
+            'marc.col_data' => 'ข้อมูล / Subfields',
+            'marc.leader' => 'Leader (ข้อมูลนำระเบียน)',
+            'marc.copy_plain' => 'คัดลอก MARC',
+            'marc.copy_json' => 'คัดลอก JSON',
+            'marc.copied' => 'คัดลอกแล้ว',
+            'marc.no_data' => 'ไม่พบข้อมูล MARC 21 สำหรับรายการนี้',
+            'marc.no_matches' => 'ไม่พบฟิลด์ MARC ที่ตรงกับคำค้นหา',
+            'marc.fields_count' => 'ฟิลด์',
+
             // Shelf Map / Floor Guide
             'shelf_map.title' => 'แผนผังชั้นวางหนังสือ (Shelf Map)',
             'shelf_map.subtitle' => 'ตำแหน่งโซนและชั้นที่จัดเก็บหนังสือเล่มนี้ภายในห้องสมุด',
@@ -313,6 +333,26 @@ final class I18n
             'book.serials' => 'Serial Holdings',
             'book.similar_books' => 'Similar Books',
             'book.back_to_search' => 'Back to Search',
+
+            // MARC 21 Record View
+            'marc.button' => 'MARC 21',
+            'marc.title' => 'MARC 21 Record View',
+            'marc.subtitle' => 'All MARC 21 tags, indicators, and subfields for this bibliographic record',
+            'marc.tab_tagged' => 'MARC 21 Tagged View',
+            'marc.tab_plain' => 'Plain MARC',
+            'marc.tab_json' => 'Raw JSON',
+            'marc.filter_placeholder' => 'Filter by Tag (e.g. 245, 650, 856) or text...',
+            'marc.col_tag' => 'Tag',
+            'marc.col_field' => 'Field',
+            'marc.col_ind' => 'Ind',
+            'marc.col_data' => 'Data / Subfields',
+            'marc.leader' => 'Leader',
+            'marc.copy_plain' => 'Copy MARC',
+            'marc.copy_json' => 'Copy JSON',
+            'marc.copied' => 'Copied',
+            'marc.no_data' => 'No MARC 21 record data available for this item.',
+            'marc.no_matches' => 'No MARC fields match your filter.',
+            'marc.fields_count' => 'fields',
 
             // Shelf Map / Floor Guide
             'shelf_map.title' => 'Shelf Map & Floor Guide',

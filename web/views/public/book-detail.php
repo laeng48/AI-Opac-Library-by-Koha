@@ -56,6 +56,12 @@ $decodeList = static function (mixed $raw): array {
         $ratingCount = (int) ($book['rating_count'] ?? 0);
         $ebookLinks = \App\Support\MarcLinkExtractor::extract($book['raw_marc_json'] ?? null);
         $isEbook = $ebookLinks !== [];
+        $activeLocale = is_string($locale ?? null)
+            ? (\App\Support\I18n::normalizeLocale($locale) ?? \App\Support\I18n::DEFAULT_LOCALE)
+            : \App\Support\I18n::DEFAULT_LOCALE;
+        $tr = is_callable($t ?? null)
+            ? $t
+            : static fn (string $k): string => \App\Support\I18n::t($k, $activeLocale);
 
         $rawMarcFormatted = '';
         $rawMarcRaw = $book['raw_marc_json'] ?? null;
@@ -67,6 +73,12 @@ $decodeList = static function (mixed $raw): array {
         } elseif (is_array($rawMarcRaw)) {
             $rawMarcFormatted = (string) json_encode($rawMarcRaw, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
+
+        $marcParsed = \App\Support\MarcFormatter::parse($rawMarcRaw);
+        $marcFields = $marcParsed['fields'];
+        $marcLeader = $marcParsed['leader'];
+        $plainMarcText = \App\Support\MarcFormatter::toPlainMarcText($marcParsed);
+        $hasMarcRecord = $marcLeader !== '' || $marcFields !== [] || $rawMarcFormatted !== '';
         ?>
         <div class="row g-4">
             <!-- Left / Main Metadata Column -->
@@ -184,6 +196,16 @@ $decodeList = static function (mixed $raw): array {
                                 >
                                     <i class="bi bi-stars me-1"></i>ถาม AI เกี่ยวกับเล่มนี้
                                 </button>
+                                <?php if ($hasMarcRecord): ?>
+                                    <button
+                                        type="button"
+                                        id="opacScrollToMarcBtn"
+                                        class="btn btn-outline-secondary btn-sm rounded-pill px-3"
+                                        aria-controls="opacMarcSection"
+                                    >
+                                        <i class="bi bi-code-square me-1"></i><?= $e($tr('marc.button')) ?>
+                                    </button>
+                                <?php endif; ?>
                             </div>
 
                             <!-- Bibliographic Metadata Table -->
@@ -258,6 +280,210 @@ $decodeList = static function (mixed $raw): array {
                         </div>
                     <?php endif; ?>
                 </article>
+
+                <!-- Koha-Style MARC 21 Record View -->
+                <?php if ($hasMarcRecord): ?>
+                    <section id="opacMarcSection" class="opac-card p-4 mb-4">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                            <div>
+                                <h2 class="h5 fw-bold mb-0 d-flex align-items-center gap-2">
+                                    <i class="bi bi-code-square text-primary"></i>
+                                    <span><?= $e($tr('marc.title')) ?></span>
+                                    <?php if ($marcFields !== []): ?>
+                                        <span class="badge text-bg-light border text-body fw-semibold" style="font-size: 0.72rem;">
+                                            <?= $e((string) count($marcFields)) ?> <?= $e($tr('marc.fields_count')) ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </h2>
+                                <div class="small text-body-secondary"><?= $e($tr('marc.subtitle')) ?></div>
+                            </div>
+                        </div>
+
+                        <ul class="nav nav-tabs mb-3" id="opacMarcTabList" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button
+                                    class="nav-link active"
+                                    id="marc-tab-tagged"
+                                    data-bs-toggle="tab"
+                                    data-bs-target="#marc-pane-tagged"
+                                    type="button"
+                                    role="tab"
+                                    aria-controls="marc-pane-tagged"
+                                    aria-selected="true"
+                                >
+                                    <i class="bi bi-table me-1"></i><?= $e($tr('marc.tab_tagged')) ?>
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button
+                                    class="nav-link"
+                                    id="marc-tab-plain"
+                                    data-bs-toggle="tab"
+                                    data-bs-target="#marc-pane-plain"
+                                    type="button"
+                                    role="tab"
+                                    aria-controls="marc-pane-plain"
+                                    aria-selected="false"
+                                >
+                                    <i class="bi bi-file-earmark-code me-1"></i><?= $e($tr('marc.tab_plain')) ?>
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button
+                                    class="nav-link"
+                                    id="marc-tab-json"
+                                    data-bs-toggle="tab"
+                                    data-bs-target="#marc-pane-json"
+                                    type="button"
+                                    role="tab"
+                                    aria-controls="marc-pane-json"
+                                    aria-selected="false"
+                                >
+                                    <i class="bi bi-braces me-1"></i><?= $e($tr('marc.tab_json')) ?>
+                                </button>
+                            </li>
+                        </ul>
+
+                        <div class="tab-content" id="opacMarcTabContent">
+                            <!-- Tab 1: Tagged MARC 21 Table View -->
+                            <div class="tab-pane fade show active" id="marc-pane-tagged" role="tabpanel" aria-labelledby="marc-tab-tagged">
+                                <?php if ($marcLeader !== ''): ?>
+                                    <div class="opac-marc-leader">
+                                        <span class="opac-marc-tag opac-marc-tag-control">LDR</span>
+                                        <span class="small fw-semibold text-body-secondary"><?= $e($tr('marc.leader')) ?></span>
+                                        <code class="opac-marc-leader-val ms-auto"><?= $e($marcLeader) ?></code>
+                                    </div>
+                                <?php endif; ?>
+
+                                <?php if ($marcFields === []): ?>
+                                    <div class="small text-body-secondary py-2">
+                                        <i class="bi bi-info-circle me-1"></i><?= $e($tr('marc.no_data')) ?>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                        <div class="input-group input-group-sm" style="max-width: 24rem;">
+                                            <span class="input-group-text bg-transparent"><i class="bi bi-search text-body-secondary"></i></span>
+                                            <input
+                                                type="search"
+                                                id="opacMarcFilterInput"
+                                                class="form-control"
+                                                placeholder="<?= $e($tr('marc.filter_placeholder')) ?>"
+                                                aria-label="<?= $e($tr('marc.filter_placeholder')) ?>"
+                                                autocomplete="off"
+                                            >
+                                        </div>
+                                        <div id="opacMarcFilterCount" class="small text-body-secondary" data-total="<?= $e((string) count($marcFields)) ?>" data-unit="<?= $e($tr('marc.fields_count')) ?>">
+                                            <?= $e((string) count($marcFields)) ?> / <?= $e((string) count($marcFields)) ?> <?= $e($tr('marc.fields_count')) ?>
+                                        </div>
+                                    </div>
+
+                                    <div class="table-responsive opac-marc-table-wrap">
+                                        <table class="table table-sm table-hover align-top opac-marc-table" id="opacMarcTable">
+                                            <thead>
+                                                <tr>
+                                                    <th scope="col" style="width: 4.5rem;"><?= $e($tr('marc.col_tag')) ?></th>
+                                                    <th scope="col" style="width: 15rem;"><?= $e($tr('marc.col_field')) ?></th>
+                                                    <th scope="col" style="width: 4rem;"><?= $e($tr('marc.col_ind')) ?></th>
+                                                    <th scope="col"><?= $e($tr('marc.col_data')) ?></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <?php foreach ($marcFields as $field): ?>
+                                                    <?php
+                                                    $tag = $field['tag'];
+                                                    $isControl = $field['is_control'];
+                                                    $isLocal = str_starts_with($tag, '9');
+                                                    $tagClass = 'opac-marc-tag'
+                                                        . ($isControl ? ' opac-marc-tag-control' : '')
+                                                        . (!$isControl && $isLocal ? ' opac-marc-tag-local' : '');
+                                                    $primaryLabel = $activeLocale === 'en' ? $field['label_en'] : $field['label_th'];
+                                                    $secondaryLabel = $activeLocale === 'en' ? $field['label_th'] : $field['label_en'];
+
+                                                    $searchParts = [$tag, $field['label_th'], $field['label_en']];
+                                                    if ($isControl) {
+                                                        $searchParts[] = $field['value'];
+                                                    } else {
+                                                        foreach ($field['subfields'] as $sf) {
+                                                            $searchParts[] = '$' . $sf['code'] . ' ' . $sf['value'];
+                                                        }
+                                                    }
+                                                    $searchHaystack = mb_strtolower(implode(' ', $searchParts), 'UTF-8');
+                                                    ?>
+                                                    <tr class="opac-marc-row" data-marc-search="<?= $e($searchHaystack) ?>">
+                                                        <td><span class="<?= $e($tagClass) ?>"><?= $e($tag) ?></span></td>
+                                                        <td>
+                                                            <div class="opac-marc-field-name"><?= $e($primaryLabel) ?></div>
+                                                            <?php if ($secondaryLabel !== $primaryLabel): ?>
+                                                                <div class="opac-marc-field-sub"><?= $e($secondaryLabel) ?></div>
+                                                            <?php endif; ?>
+                                                        </td>
+                                                        <td>
+                                                            <?php if ($isControl): ?>
+                                                                <span class="text-body-secondary small">—</span>
+                                                            <?php else: ?>
+                                                                <span class="opac-marc-ind"><?= $e(\App\Support\MarcFormatter::formatIndicatorForDisplay($field['ind1']) . \App\Support\MarcFormatter::formatIndicatorForDisplay($field['ind2'])) ?></span>
+                                                            <?php endif; ?>
+                                                        </td>
+                                                        <td>
+                                                            <?php if ($isControl): ?>
+                                                                <code class="opac-marc-ctrl-val"><?= $e($field['value']) ?></code>
+                                                            <?php else: ?>
+                                                                <div class="opac-marc-subfields">
+                                                                    <?php foreach ($field['subfields'] as $sf): ?>
+                                                                        <span class="opac-marc-sf-item">
+                                                                            <span class="opac-marc-sf-code">$<?= $e($sf['code']) ?></span><?php if ($sf['is_url']): ?><a href="<?= $e(trim($sf['value'])) ?>" target="_blank" rel="noopener noreferrer" class="opac-marc-link"><?= $e($sf['value']) ?> <i class="bi bi-box-arrow-up-right" style="font-size: 0.72rem;"></i></a><?php else: ?><span><?= $e($sf['value']) ?></span><?php endif; ?>
+                                                                        </span>
+                                                                    <?php endforeach; ?>
+                                                                </div>
+                                                            <?php endif; ?>
+                                                        </td>
+                                                    </tr>
+                                                <?php endforeach; ?>
+                                                <tr id="opacMarcNoMatchRow" class="d-none">
+                                                    <td colspan="4" class="text-center text-body-secondary small py-4">
+                                                        <i class="bi bi-search me-1"></i><?= $e($tr('marc.no_matches')) ?>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+
+                            <!-- Tab 2: Plain MARC Text -->
+                            <div class="tab-pane fade" id="marc-pane-plain" role="tabpanel" aria-labelledby="marc-tab-plain">
+                                <div class="d-flex justify-content-end mb-2">
+                                    <button
+                                        type="button"
+                                        id="opacCopyPlainMarcBtn"
+                                        class="btn btn-outline-primary btn-sm"
+                                        data-copy-target="opacPlainMarcPre"
+                                        data-copied-label="<?= $e($tr('marc.copied')) ?>"
+                                    >
+                                        <i class="bi bi-clipboard me-1"></i><span><?= $e($tr('marc.copy_plain')) ?></span>
+                                    </button>
+                                </div>
+                                <pre id="opacPlainMarcPre" class="opac-marc-pre"><?= $e($plainMarcText !== '' ? $plainMarcText : $tr('marc.no_data')) ?></pre>
+                            </div>
+
+                            <!-- Tab 3: Raw JSON -->
+                            <div class="tab-pane fade" id="marc-pane-json" role="tabpanel" aria-labelledby="marc-tab-json">
+                                <div class="d-flex justify-content-end mb-2">
+                                    <button
+                                        type="button"
+                                        id="opacCopyRawJsonBtn"
+                                        class="btn btn-outline-primary btn-sm"
+                                        data-copy-target="opacRawMarcJsonPre"
+                                        data-copied-label="<?= $e($tr('marc.copied')) ?>"
+                                    >
+                                        <i class="bi bi-clipboard me-1"></i><span><?= $e($tr('marc.copy_json')) ?></span>
+                                    </button>
+                                </div>
+                                <pre id="opacRawMarcJsonPre" class="opac-marc-pre"><?= $e($rawMarcFormatted !== '' ? $rawMarcFormatted : $tr('marc.no_data')) ?></pre>
+                            </div>
+                        </div>
+                    </section>
+                <?php endif; ?>
 
                 <!-- User Tags Section -->
                 <section id="opacBookTagsSection" class="opac-card p-4 mb-4" data-authenticated="<?= $currentUser !== null ? '1' : '0' ?>">
@@ -1746,6 +1972,105 @@ $decodeList = static function (mixed $raw): array {
                     });
                 }
                 loadBookReviews();
+
+                // 13. MARC 21 View: Quick Jump, Live Tag/Text Filter & Copy Buttons
+                var scrollToMarcBtn = document.getElementById('opacScrollToMarcBtn');
+                var marcSectionEl = document.getElementById('opacMarcSection');
+                if (scrollToMarcBtn && marcSectionEl) {
+                    scrollToMarcBtn.addEventListener('click', function () {
+                        var taggedTabBtn = document.getElementById('marc-tab-tagged');
+                        if (taggedTabBtn && window.bootstrap) {
+                            window.bootstrap.Tab.getOrCreateInstance(taggedTabBtn).show();
+                        }
+                        marcSectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        marcSectionEl.classList.add('opac-marc-card-pulse');
+                        window.setTimeout(function () {
+                            marcSectionEl.classList.remove('opac-marc-card-pulse');
+                        }, 1200);
+                    });
+                }
+
+                var marcFilterInput = document.getElementById('opacMarcFilterInput');
+                var marcTable = document.getElementById('opacMarcTable');
+                var marcFilterCount = document.getElementById('opacMarcFilterCount');
+                var marcNoMatchRow = document.getElementById('opacMarcNoMatchRow');
+
+                if (marcFilterInput && marcTable) {
+                    var marcRows = Array.prototype.slice.call(marcTable.querySelectorAll('tbody tr.opac-marc-row'));
+                    var totalMarcCount = marcRows.length;
+                    var marcUnit = marcFilterCount ? (marcFilterCount.getAttribute('data-unit') || 'fields') : 'fields';
+
+                    marcFilterInput.addEventListener('input', function () {
+                        var query = marcFilterInput.value.trim().toLowerCase();
+                        var visible = 0;
+                        marcRows.forEach(function (row) {
+                            var hay = row.getAttribute('data-marc-search') || '';
+                            var match = query === '' || hay.indexOf(query) !== -1;
+                            row.classList.toggle('d-none', !match);
+                            if (match) visible++;
+                        });
+                        if (marcFilterCount) {
+                            marcFilterCount.textContent = visible + ' / ' + totalMarcCount + ' ' + marcUnit;
+                        }
+                        if (marcNoMatchRow) {
+                            marcNoMatchRow.classList.toggle('d-none', visible > 0);
+                        }
+                    });
+                }
+
+                function bindMarcCopyButton(btnId) {
+                    var btn = document.getElementById(btnId);
+                    if (!btn) return;
+                    btn.addEventListener('click', async function () {
+                        var targetId = btn.getAttribute('data-copy-target') || '';
+                        var preEl = targetId ? document.getElementById(targetId) : null;
+                        if (!preEl) return;
+                        var text = preEl.textContent || '';
+                        if (!text) return;
+
+                        var copied = false;
+                        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                            try {
+                                await navigator.clipboard.writeText(text);
+                                copied = true;
+                            } catch (_) {
+                                copied = false;
+                            }
+                        }
+                        if (!copied) {
+                            var ta = document.createElement('textarea');
+                            ta.value = text;
+                            ta.style.position = 'fixed';
+                            ta.style.opacity = '0';
+                            document.body.appendChild(ta);
+                            ta.select();
+                            try {
+                                copied = document.execCommand('copy');
+                            } catch (_) {
+                                copied = false;
+                            }
+                            document.body.removeChild(ta);
+                        }
+
+                        if (copied) {
+                            var labelSpan = btn.querySelector('span');
+                            var origText = labelSpan ? labelSpan.textContent : '';
+                            var copiedLabel = btn.getAttribute('data-copied-label') || 'Copied';
+                            if (labelSpan) labelSpan.textContent = copiedLabel;
+                            btn.classList.remove('btn-outline-primary');
+                            btn.classList.add('btn-success');
+                            api.toast(copiedLabel, 'success');
+                            window.setTimeout(function () {
+                                if (labelSpan && origText) labelSpan.textContent = origText;
+                                btn.classList.remove('btn-success');
+                                btn.classList.add('btn-outline-primary');
+                            }, 1600);
+                        }
+                    });
+                }
+
+                bindMarcCopyButton('opacCopyPlainMarcBtn');
+                bindMarcCopyButton('opacCopyRawJsonBtn');
             });
         </script>
     <?php endif; ?>

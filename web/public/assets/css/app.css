@@ -810,17 +810,166 @@ a:hover {
     }
 }
 
-/* Raw MARC Viewer */
+/* Raw MARC & Koha-Style MARC 21 Record Viewer */
 .opac-marc-pre {
-    max-height: 24rem;
+    max-height: 26rem;
     overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     font-size: 0.82rem;
+    line-height: 1.55;
     background-color: var(--opac-surface-subtle);
     color: var(--opac-text);
     padding: 1rem;
     border-radius: 0.65rem;
     border: 1px solid var(--opac-border);
     margin-bottom: 0;
+    white-space: pre;
+}
+
+.opac-marc-leader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: var(--opac-radius-md);
+    background-color: var(--opac-surface-subtle);
+    border: 1px solid var(--opac-border);
+    margin-bottom: 0.85rem;
+}
+
+.opac-marc-leader-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.84rem;
+    letter-spacing: 0.04em;
+    color: var(--opac-text);
+    word-break: break-all;
+}
+
+.opac-marc-table-wrap {
+    max-height: 32rem;
+    overflow: auto;
+    border: 1px solid var(--opac-border);
+    border-radius: var(--opac-radius-md);
+}
+
+.opac-marc-table {
+    font-size: 0.85rem;
+    margin-bottom: 0;
+}
+
+.opac-marc-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--opac-surface-subtle);
+    color: var(--opac-text-muted);
+    font-weight: 600;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border-bottom: 1px solid var(--opac-border);
+    white-space: nowrap;
+}
+
+.opac-marc-table td {
+    vertical-align: top;
+    border-color: var(--opac-border);
+}
+
+.opac-marc-tag {
+    display: inline-block;
+    min-width: 2.65rem;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-weight: 700;
+    font-size: 0.8rem;
+    padding: 0.16rem 0.42rem;
+    border-radius: 0.4rem;
+    background-color: var(--opac-primary-soft);
+    color: var(--opac-primary);
+    border: 1px solid transparent;
+}
+
+.opac-marc-tag-control {
+    background-color: rgba(100, 116, 139, 0.15);
+    color: var(--opac-text);
+    border-color: var(--opac-border);
+}
+
+.opac-marc-tag-local {
+    background-color: rgba(217, 119, 6, 0.14);
+    color: #b45309;
+}
+
+[data-bs-theme="dark"] .opac-marc-tag-local {
+    color: #fbbf24;
+}
+
+.opac-marc-ind {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.8rem;
+    letter-spacing: 0.12em;
+    color: var(--opac-text-muted);
+    background-color: var(--opac-surface-subtle);
+    border: 1px solid var(--opac-border);
+    border-radius: 0.35rem;
+    padding: 0.1rem 0.35rem;
+    white-space: nowrap;
+}
+
+.opac-marc-field-name {
+    font-weight: 500;
+    color: var(--opac-text);
+    line-height: 1.35;
+}
+
+.opac-marc-field-sub {
+    font-size: 0.74rem;
+    color: var(--opac-text-muted);
+}
+
+.opac-marc-subfields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.55rem;
+    line-height: 1.5;
+    word-break: break-word;
+}
+
+.opac-marc-sf-item {
+    display: inline;
+}
+
+.opac-marc-sf-code {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--opac-primary);
+    background-color: var(--opac-primary-soft);
+    border-radius: 0.3rem;
+    padding: 0.04rem 0.32rem;
+    margin-right: 0.25rem;
+}
+
+.opac-marc-ctrl-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.82rem;
+    color: var(--opac-text);
+    word-break: break-all;
+}
+
+.opac-marc-link {
+    word-break: break-all;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.opac-marc-card-pulse {
+    box-shadow: 0 0 0 3px var(--opac-primary-soft), var(--opac-shadow-md);
+    transition: box-shadow 0.4s ease;
 }
 
 /* Login Card */

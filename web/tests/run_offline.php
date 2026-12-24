@@ -111,6 +111,7 @@ $testClasses = [
     \Tests\Phase4AdminAnalyticsTest::class,
     \Tests\KohaHoldTest::class,
     \Tests\Phase5AcademicToolsTest::class,
+    \Tests\MarcFormatterTest::class,
     \Tests\Phase6KohaSyncTest::class,
     \Tests\Phase7UxEngagementTest::class,
 ];
