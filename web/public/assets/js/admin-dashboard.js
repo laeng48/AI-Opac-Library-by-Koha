@@ -2131,10 +2131,13 @@
     function updateSidebarUpdateBadges(data) {
         if (!data || typeof data !== 'object') return;
         const hasUpdate = Boolean(data.update_available);
+        const curVer = String(data.current_version || '1.1.0');
+        const latestVer = String(data.latest_version || curVer);
         const pendingMig = Number((data.migrations && data.migrations.pending_count) || 0);
+
         document.querySelectorAll('.opac-sys-update-nav-badge').forEach(function (badge) {
             if (hasUpdate) {
-                badge.textContent = 'v' + String(data.latest_version || 'New');
+                badge.textContent = 'v' + latestVer;
                 badge.classList.remove('d-none');
             } else if (pendingMig > 0) {
                 badge.textContent = 'DB ' + String(pendingMig);
@@ -2143,6 +2146,45 @@
                 badge.classList.add('d-none');
             }
         });
+
+        const topBtn = document.getElementById('adminTopbarVersionBadge');
+        const topText = document.getElementById('adminTopbarVersionText');
+        if (topBtn && topText) {
+            if (hasUpdate) {
+                topBtn.classList.remove('btn-outline-secondary');
+                topBtn.classList.add('btn-danger');
+                topText.textContent = 'อัปเดต v' + latestVer;
+            } else if (pendingMig > 0) {
+                topBtn.classList.remove('btn-outline-secondary');
+                topBtn.classList.add('btn-warning');
+                topText.textContent = 'DB Migration (' + pendingMig + ')';
+            } else {
+                topBtn.classList.remove('btn-danger', 'btn-warning');
+                topBtn.classList.add('btn-outline-secondary');
+                topText.textContent = 'v' + curVer;
+            }
+        }
+
+        const banner = document.getElementById('adminGlobalUpdateBanner');
+        const bannerText = document.getElementById('adminGlobalUpdateBannerText');
+        if (banner && bannerText) {
+            if (hasUpdate) {
+                bannerText.innerHTML =
+                    'พบ <strong>AI OPAC เวอร์ชันใหม่ v' + api.escapeHtml(latestVer) + '</strong> ' +
+                    '(ปัจจุบัน v' + api.escapeHtml(curVer) + ') พร้อมให้อัปเดตและ Migrate ฐานข้อมูลอัตโนมัติ';
+                banner.classList.remove('d-none');
+                banner.classList.add('d-flex');
+            } else if (pendingMig > 0) {
+                bannerText.innerHTML =
+                    'พบไฟล์ <strong>Database Migration รออัปเดต ' + api.escapeHtml(String(pendingMig)) + ' ไฟล์</strong> ' +
+                    'กรุณาไปที่หน้าอัปเดตระบบเพื่อรัน Migration';
+                banner.classList.remove('d-none');
+                banner.classList.add('d-flex');
+            } else {
+                banner.classList.add('d-none');
+                banner.classList.remove('d-flex');
+            }
+        }
     }
 
     async function checkAdminSidebarUpdateBadge() {

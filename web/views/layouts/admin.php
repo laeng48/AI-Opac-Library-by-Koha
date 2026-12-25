@@ -45,10 +45,11 @@ $adminNavGroups = [
     ],
     [
         'id' => 'ai',
-        'label' => 'ระบบ AI',
+        'label' => 'ระบบ AI & อัปเดต',
         'items' => [
             ['key' => 'ai-training', 'href' => '/admin/ai-training', 'icon' => 'bi-cpu', 'label' => 'AI Training & Reranker'],
             ['key' => 'system', 'href' => '/admin/system', 'icon' => 'bi-hdd-rack', 'label' => 'System & AI Models'],
+            ['key' => 'updates', 'href' => '/admin/system#systemUpdateManagerCard', 'icon' => 'bi-cloud-arrow-down', 'label' => 'อัปเดตระบบ (Updates)'],
         ],
     ],
 ];
@@ -163,7 +164,7 @@ $adminNavGroups = [
                                 <?php foreach ($group['items'] as $item): ?>
                                     <a class="opac-admin-nav-link <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= $e($base . $item['href']) ?>" <?= $active === $item['key'] ? 'aria-current="page"' : '' ?>>
                                         <i class="bi <?= $e($item['icon']) ?>"></i><span><?= $e($item['label']) ?></span>
-                                        <?php if ($item['key'] === 'system'): ?>
+                                        <?php if ($item['key'] === 'updates'): ?>
                                             <span class="badge text-bg-danger rounded-pill ms-auto d-none opac-sys-update-nav-badge" style="font-size: 0.68rem;"></span>
                                         <?php endif; ?>
                                     </a>
@@ -207,7 +208,7 @@ $adminNavGroups = [
                                 <?php foreach ($group['items'] as $item): ?>
                                     <a class="opac-admin-nav-link <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= $e($base . $item['href']) ?>" <?= $active === $item['key'] ? 'aria-current="page"' : '' ?>>
                                         <i class="bi <?= $e($item['icon']) ?>"></i><span><?= $e($item['label']) ?></span>
-                                        <?php if ($item['key'] === 'system'): ?>
+                                        <?php if ($item['key'] === 'updates'): ?>
                                             <span class="badge text-bg-danger rounded-pill ms-auto d-none opac-sys-update-nav-badge" style="font-size: 0.68rem;"></span>
                                         <?php endif; ?>
                                     </a>
@@ -234,6 +235,16 @@ $adminNavGroups = [
                 </div>
 
                 <div class="d-flex align-items-center gap-2">
+                    <a
+                        id="adminTopbarVersionBadge"
+                        href="<?= $e($base . '/admin/system#systemUpdateManagerCard') ?>"
+                        class="btn btn-outline-secondary btn-sm rounded-pill px-2 py-1 d-none d-md-inline-flex align-items-center gap-1 font-monospace"
+                        style="font-size: 0.74rem;"
+                        title="ตรวจสอบและอัปเดตเวอร์ชันระบบ"
+                    >
+                        <i class="bi bi-cloud-check"></i><span id="adminTopbarVersionText">v1.1.0</span>
+                    </a>
+
                     <button type="button" id="opacThemeToggle" class="btn btn-outline-secondary btn-sm rounded-circle" style="width: 2.1rem; height: 2.1rem;" title="สลับโหมดสว่าง/มืด" aria-label="สลับโหมดสว่าง/มืด">
                         <i id="opacThemeIcon" class="bi bi-moon-stars-fill"></i>
                     </button>
@@ -249,6 +260,17 @@ $adminNavGroups = [
             </header>
 
             <main class="p-3 p-md-4 flex-grow-1">
+                <!-- WordPress-Style Global Admin Update Notification Banner -->
+                <div id="adminGlobalUpdateBanner" class="alert alert-warning d-none align-items-center justify-content-between flex-wrap gap-2 mb-4 shadow-sm" role="alert">
+                    <div class="d-flex align-items-center gap-2 small">
+                        <i class="bi bi-cloud-arrow-down-fill fs-5 text-warning-emphasis"></i>
+                        <span id="adminGlobalUpdateBannerText">พบอัปเดตเวอร์ชันใหม่ของ AI OPAC</span>
+                    </div>
+                    <a href="<?= $e($base . '/admin/system#systemUpdateManagerCard') ?>" class="btn btn-warning btn-sm rounded-pill fw-semibold px-3">
+                        <i class="bi bi-rocket-takeoff me-1"></i>ดูรายละเอียด &amp; อัปเดตตอนนี้
+                    </a>
+                </div>
+
                 <?= $content ?>
             </main>
         </div>
