@@ -130,6 +130,53 @@ XML;
         $this->assertCount(3, $pdo->biblios);
     }
 
+    public function testKohaRestFallsBackToItemsAndSingleBiblioWhenBibliosListReturns404(): void
+    {
+        $pdo = new InMemoryOpacPdo();
+        $pdo->seedBiblio(30, ['ils_biblio_id' => '999', 'control_number' => 'KOHA-999', 'title' => 'Deleted On Koha', 'is_active' => 1]);
+
+        $repo = new KohaSyncRepository($pdo);
+        $mockFetcher = static function (string $method, string $url): array {
+            if (str_contains($url, '/api/v1/biblios?')) {
+                return ['ok' => false, 'status_code' => 404, 'body' => 'Page not found', 'error' => 'HTTP 404'];
+            }
+            if (str_contains($url, '/api/v1/items?')) {
+                // Duplicate biblio_id 501 should be deduplicated
+                return ['ok' => true, 'status_code' => 200, 'body' => (string) json_encode([
+                    ['item_id' => 10, 'biblio_id' => 501],
+                    ['item_id' => 11, 'biblio_id' => 501],
+                    ['item_id' => 12, 'biblio_id' => 999],
+                ]), 'error' => null];
+            }
+            if (str_contains($url, '/api/v1/biblios/501')) {
+                return ['ok' => true, 'status_code' => 200, 'body' => (string) json_encode([
+                    'fields' => [
+                        ['001' => 'vtls000501'],
+                        ['245' => ['ind1' => '1', 'ind2' => '0', 'subfields' => [['a' => 'Fallback Sync Book']]]],
+                        ['100' => ['ind1' => '1', 'ind2' => ' ', 'subfields' => [['a' => 'Somying Author']]]],
+                        ['999' => ['ind1' => ' ', 'ind2' => ' ', 'subfields' => [['c' => '501']]]],
+                    ],
+                ]), 'error' => null];
+            }
+            if (str_contains($url, '/api/v1/biblios/999')) {
+                return ['ok' => false, 'status_code' => 404, 'body' => 'Not found', 'error' => 'HTTP 404'];
+            }
+            return ['ok' => false, 'status_code' => 500, 'body' => '', 'error' => 'Unexpected URL: ' . $url];
+        };
+
+        $service = new KohaSyncService($repo, null, ['base_url' => 'https://staff01.stou.ac.th/api/v1'], $mockFetcher);
+        $res = $service->runSync(['mode' => 'koha_rest', 'dry_run' => false]);
+
+        $this->assertTrue($res['ok']);
+        $this->assertSame('completed', $res['run']['status']);
+        $this->assertSame('items_then_biblio', $res['run']['summary']['rest_strategy'] ?? null);
+        $this->assertSame(2, $res['run']['fetched_count']);
+        $this->assertSame(1, $res['run']['inserted_count']);
+        $this->assertSame(1, $res['run']['suppressed_count']);
+        $this->assertSame(0, $res['run']['failed_count']);
+        $this->assertSame(0, $pdo->biblios[30]['is_active']);
+    }
+
     public function testOaiPmhMarcXmlSyncHandlesResumptionTokenAndDeletedHeader(): void
     {
         $pdo = new InMemoryOpacPdo();

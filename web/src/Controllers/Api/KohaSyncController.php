@@ -179,12 +179,34 @@ final class KohaSyncController
         $user = is_array($request['user'] ?? null) ? $request['user'] : [];
         $triggeredBy = isset($user['id']) && is_numeric($user['id']) ? (int) $user['id'] : null;
 
+        $oaiPmhUrlOverride = null;
+        if (isset($body['oai_pmh_url']) && trim((string) $body['oai_pmh_url']) !== '') {
+            $candidateUrl = trim((string) $body['oai_pmh_url']);
+            $validation = $this->syncService->validateOaiPmhUrl($candidateUrl);
+            if (!$validation['valid']) {
+                return Response::validationError('Invalid sync trigger parameters.', [
+                    'oai_pmh_url' => $validation['error'] ?? 'Invalid OAI-PMH URL.',
+                ]);
+            }
+            $oaiPmhUrlOverride = $candidateUrl;
+        }
+
+        // Prevent web-triggered manual sync from hitting PHP execution timeout on large catalogs
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(120);
+        }
+
+        $effectiveMode = $mode ?? ($this->repository->getSettings()['sync_mode'] ?? 'koha_rest');
         $result = $this->syncService->runSync([
             'mode' => $mode,
             'trigger_type' => 'manual',
             'triggered_by' => $triggeredBy,
             'since' => $since,
             'dry_run' => $dryRun,
+            'oai_pmh_url' => $oaiPmhUrlOverride,
+            'max_pages' => 5,
+            'per_page' => 50,
+            'max_records' => $effectiveMode === 'oai_pmh' ? 200 : 50,
         ]);
 
         return Response::success([

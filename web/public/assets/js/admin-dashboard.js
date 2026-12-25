@@ -1279,6 +1279,8 @@
         const settingsForm = document.getElementById('kohaSyncSettingsForm');
         const manualForm = document.getElementById('kohaManualSyncForm');
         const modeSelect = document.getElementById('kohaSyncMode');
+        const runModeSelect = document.getElementById('kohaRunMode');
+        const oaiUrlInput = document.getElementById('kohaOaiPmhUrl');
         const intervalSelect = document.getElementById('kohaSyncIntervalHours');
         const copyCronBtn = document.getElementById('btnCopyKohaCron');
         const prevBtn = document.getElementById('btnKohaRunsPrev');
@@ -1297,6 +1299,12 @@
         }
         if (modeSelect) {
             modeSelect.addEventListener('change', toggleKohaOaiFields);
+        }
+        if (runModeSelect) {
+            runModeSelect.addEventListener('change', updateKohaManualOaiNotice);
+        }
+        if (oaiUrlInput) {
+            oaiUrlInput.addEventListener('input', updateKohaManualOaiNotice);
         }
         if (intervalSelect) {
             intervalSelect.addEventListener('change', updateKohaCronSnippet);
@@ -1335,6 +1343,27 @@
         if (!modeSelect || !oaiGroup) return;
         const isOai = modeSelect.value === 'oai_pmh';
         oaiGroup.classList.toggle('d-none', !isOai);
+        updateKohaManualOaiNotice();
+    }
+
+    function updateKohaManualOaiNotice() {
+        const runModeSelect = document.getElementById('kohaRunMode');
+        const noticeEl = document.getElementById('kohaManualOaiNotice');
+        const oaiUrlInput = document.getElementById('kohaOaiPmhUrl');
+        if (!runModeSelect || !noticeEl) return;
+        if (runModeSelect.value !== 'oai_pmh') {
+            noticeEl.classList.add('d-none');
+            return;
+        }
+        const url = ((oaiUrlInput && oaiUrlInput.value) || '').trim();
+        noticeEl.classList.remove('d-none');
+        if (url) {
+            noticeEl.className = 'alert alert-info py-2 px-2 mt-2 mb-0 small';
+            noticeEl.innerHTML = '<i class="bi bi-globe2 me-1"></i>Endpoint: <span class="font-monospace text-break">' + api.escapeHtml(url) + '</span>';
+        } else {
+            noticeEl.className = 'alert alert-warning py-2 px-2 mt-2 mb-0 small';
+            noticeEl.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>ยังไม่ได้ระบุ OAI-PMH URL กรุณาเลือกโหมด OAI-PMH ด้านซ้าย กรอก URL แล้วกดบันทึกก่อนสั่งซิงก์';
+        }
     }
 
     function updateKohaCronSnippet() {
@@ -1611,11 +1640,15 @@
             sinceIso = Number.isNaN(parsedDate.getTime()) ? sinceRaw : parsedDate.toISOString();
         }
 
+        const oaiUrl = ((document.getElementById('kohaOaiPmhUrl') || {}).value || '').trim();
         const payload = {
             mode: mode,
             since: sinceIso,
             dry_run: dryRun,
         };
+        if (mode === 'oai_pmh' && oaiUrl) {
+            payload.oai_pmh_url = oaiUrl;
+        }
 
         if (runBtn) runBtn.disabled = true;
         if (spinner) spinner.classList.remove('d-none');

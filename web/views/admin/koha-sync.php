@@ -195,6 +195,7 @@ $base = rtrim($baseUrl ?? '', '/');
                             <option value="koha_rest">Koha REST API</option>
                             <option value="oai_pmh">OAI-PMH</option>
                         </select>
+                        <div id="kohaManualOaiNotice" class="alert py-2 px-2 mt-2 mb-0 small d-none"></div>
                     </div>
 
                     <div class="mb-3">

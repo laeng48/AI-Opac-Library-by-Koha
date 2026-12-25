@@ -1402,7 +1402,8 @@ $decodeList = static function (mixed $raw): array {
                 document.querySelectorAll('.opac-copy-citation-btn').forEach(function (btn) {
                     btn.addEventListener('click', function () {
                         var fmt = btn.getAttribute('data-citation-format') || 'apa';
-                        var text = cachedCitations[fmt] || '';
+                        var boxEl = document.getElementById('opacCitationText-' + fmt);
+                        var text = (cachedCitations[fmt] || (boxEl ? boxEl.textContent : '') || '').trim();
                         if (window.OpacAcademic && typeof window.OpacAcademic.copyText === 'function') {
                             window.OpacAcademic.copyText(text, 'คัดลอกบรรณานุกรม (' + fmt.toUpperCase() + ') แล้ว');
                         }

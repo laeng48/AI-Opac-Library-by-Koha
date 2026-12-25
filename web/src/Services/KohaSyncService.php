@@ -132,7 +132,9 @@ class KohaSyncService
      *     since?: ?string,
      *     dry_run?: bool,
      *     max_pages?: int,
-     *     per_page?: int
+     *     per_page?: int,
+     *     max_records?: int,
+     *     oai_pmh_url?: ?string
      * } $options
      * @return array{ok: bool, run: array<string, mixed>, error: ?string}
      */
@@ -157,6 +159,7 @@ class KohaSyncService
         $autoSuppress = ($settings['auto_suppress_deleted'] ?? '1') === '1';
         $maxPages = max(1, min(1000, (int) ($options['max_pages'] ?? 200)));
         $perPage = max(1, min(200, (int) ($options['per_page'] ?? 100)));
+        $maxRecords = max(0, (int) ($options['max_records'] ?? 0));
 
         $rawSince = isset($options['since']) && is_string($options['since']) ? trim($options['since']) : '';
         if ($rawSince === '' && !empty($settings['last_successful_sync_at'])) {
@@ -185,7 +188,10 @@ class KohaSyncService
 
         try {
             if ($mode === 'oai_pmh') {
-                $oaiUrl = trim((string) ($settings['oai_pmh_url'] ?? ''));
+                $overrideOaiUrl = isset($options['oai_pmh_url']) && is_string($options['oai_pmh_url'])
+                    ? trim($options['oai_pmh_url'])
+                    : '';
+                $oaiUrl = $overrideOaiUrl !== '' ? $overrideOaiUrl : trim((string) ($settings['oai_pmh_url'] ?? ''));
                 $urlCheck = $this->validateOaiPmhUrl($oaiUrl);
                 if (!$urlCheck['valid']) {
                     throw new RuntimeException($urlCheck['error'] ?? 'Invalid OAI-PMH endpoint URL.');
@@ -195,12 +201,12 @@ class KohaSyncService
                     $prefix = 'marcxml';
                 }
 
-                $this->syncViaOaiPmh($oaiUrl, $prefix, $sinceNormalized, $autoSuppress, $dryRun, $maxPages, $counts, $summary);
+                $this->syncViaOaiPmh($oaiUrl, $prefix, $sinceNormalized, $autoSuppress, $dryRun, $maxPages, $maxRecords, $counts, $summary);
             } else {
                 if (!$this->isKohaConfigured() && $this->httpFetcher === null) {
                     throw new RuntimeException('Koha REST API (ILS_BASE_URL) is not configured.');
                 }
-                $this->syncViaKohaRest($sinceNormalized, $autoSuppress, $dryRun, $maxPages, $perPage, $counts, $summary);
+                $this->syncViaKohaRest($sinceNormalized, $autoSuppress, $dryRun, $maxPages, $perPage, $maxRecords, $counts, $summary);
             }
 
             if (!$dryRun) {
@@ -468,6 +474,7 @@ class KohaSyncService
         bool $dryRun,
         int $maxPages,
         int $perPage,
+        int $maxRecords,
         array &$counts,
         array &$summary
     ): void {
@@ -505,6 +512,24 @@ class KohaSyncService
                     $headers = ['Accept: application/json', 'Authorization: Bearer ' . $bearer];
                     $res = $this->performHttp('GET', $url, $headers);
                 }
+            }
+
+            // Older Koha versions (e.g. 21.11 / 22.05) do not expose GET /api/v1/biblios list endpoint (404),
+            // but DO expose GET /api/v1/items and GET /api/v1/biblios/{biblio_id}. Automatically fall back.
+            if (!$res['ok'] && $page === 1 && $res['status_code'] === 404) {
+                $this->syncViaKohaRestItemsFallback(
+                    $apiBase,
+                    $bearer,
+                    $sinceNormalized,
+                    $autoSuppress,
+                    $dryRun,
+                    $maxPages,
+                    $perPage,
+                    $maxRecords,
+                    $counts,
+                    $summary
+                );
+                return;
             }
 
             if (!$res['ok']) {
@@ -562,6 +587,169 @@ class KohaSyncService
                         $summary['sample_errors'][] = $recEx->getMessage();
                     }
                 }
+
+                if ($maxRecords > 0 && $counts['fetched'] >= $maxRecords) {
+                    $summary['truncated_by_limit'] = true;
+                    return;
+                }
+            }
+
+            if (count($items) < $perPage) {
+                break;
+            }
+        }
+    }
+
+    /**
+     * Fallback for Koha REST API versions that lack GET /api/v1/biblios:
+     * discovers updated/recent biblio_ids via GET /api/v1/items, then fetches
+     * each unique biblio via GET /api/v1/biblios/{biblio_id} (MARC-in-JSON / JSON).
+     *
+     * @param array<string, int> $counts
+     * @param array<string, mixed> $summary
+     */
+    private function syncViaKohaRestItemsFallback(
+        string $apiBase,
+        ?string $bearer,
+        ?string $sinceNormalized,
+        bool $autoSuppress,
+        bool $dryRun,
+        int $maxPages,
+        int $perPage,
+        int $maxRecords,
+        array &$counts,
+        array &$summary
+    ): void {
+        $summary['rest_strategy'] = 'items_then_biblio';
+        $seenBiblioIds = [];
+
+        for ($page = 1; $page <= $maxPages; $page++) {
+            $queryParams = [
+                '_page' => $page,
+                '_per_page' => $perPage,
+                '_order_by' => '-item_id',
+            ];
+            if ($sinceNormalized !== null) {
+                $isoSince = str_replace(' ', 'T', $sinceNormalized);
+                $queryParams['q'] = json_encode(['timestamp' => ['>=' => $isoSince]], JSON_UNESCAPED_SLASHES);
+            }
+
+            $itemsUrl = $apiBase . '/items?' . http_build_query($queryParams);
+            $headers = ['Accept: application/json'];
+            if ($bearer !== null && $bearer !== '') {
+                $headers[] = 'Authorization: Bearer ' . $bearer;
+            }
+
+            $itemsRes = $this->performHttp('GET', $itemsUrl, $headers);
+            if (!$itemsRes['ok']) {
+                throw new RuntimeException('Koha REST API /items request failed: ' . ($itemsRes['error'] ?? ('HTTP ' . $itemsRes['status_code'])));
+            }
+
+            $decodedItems = json_decode($itemsRes['body'], true);
+            if (!is_array($decodedItems)) {
+                throw new RuntimeException('Koha REST API /items returned invalid JSON payload.');
+            }
+
+            $items = array_is_list($decodedItems)
+                ? $decodedItems
+                : (is_array($decodedItems['items'] ?? null) ? $decodedItems['items'] : []);
+
+            $summary['pages_processed'] = $page;
+            if ($items === []) {
+                break;
+            }
+
+            foreach ($items as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $biblioId = trim((string) ($item['biblio_id'] ?? $item['biblionumber'] ?? ''));
+                if ($biblioId === '' || isset($seenBiblioIds[$biblioId])) {
+                    continue;
+                }
+                $seenBiblioIds[$biblioId] = true;
+
+                $biblioUrl = $apiBase . '/biblios/' . rawurlencode($biblioId);
+                $biblioHeaders = ['Accept: application/marc-in-json'];
+                if ($bearer !== null && $bearer !== '') {
+                    $biblioHeaders[] = 'Authorization: Bearer ' . $bearer;
+                }
+                $biblioRes = $this->performHttp('GET', $biblioUrl, $biblioHeaders);
+
+                // Fallback to application/json if MARC-in-JSON is not accepted
+                if (!$biblioRes['ok'] && in_array($biblioRes['status_code'], [406, 415], true)) {
+                    $jsonHeaders = ['Accept: application/json'];
+                    if ($bearer !== null && $bearer !== '') {
+                        $jsonHeaders[] = 'Authorization: Bearer ' . $bearer;
+                    }
+                    $biblioRes = $this->performHttp('GET', $biblioUrl, $jsonHeaders);
+                }
+
+                $counts['fetched']++;
+
+                if (!$biblioRes['ok']) {
+                    if ($biblioRes['status_code'] === 404 && $autoSuppress) {
+                        if ($dryRun) {
+                            $counts['suppressed']++;
+                        } elseif ($this->repository->suppressBiblioByIlsId($biblioId)) {
+                            $counts['suppressed']++;
+                        }
+                    } else {
+                        $counts['failed']++;
+                        if (count($summary['sample_errors']) < 10) {
+                            $summary['sample_errors'][] = sprintf('Biblio %s: %s', $biblioId, $biblioRes['error'] ?? ('HTTP ' . $biblioRes['status_code']));
+                        }
+                    }
+                    if ($maxRecords > 0 && $counts['fetched'] >= $maxRecords) {
+                        $summary['truncated_by_limit'] = true;
+                        return;
+                    }
+                    continue;
+                }
+
+                $rawBiblio = json_decode($biblioRes['body'], true);
+                if (!is_array($rawBiblio)) {
+                    $counts['failed']++;
+                    if (count($summary['sample_errors']) < 10) {
+                        $summary['sample_errors'][] = sprintf('Biblio %s: invalid JSON payload', $biblioId);
+                    }
+                    continue;
+                }
+                if (!isset($rawBiblio['biblio_id']) && !isset($rawBiblio['biblionumber'])) {
+                    $rawBiblio['biblio_id'] = $biblioId;
+                }
+
+                try {
+                    $parsed = $this->parseKohaRestBiblio($rawBiblio);
+                    if ($parsed['suppressed']) {
+                        if ($autoSuppress && $parsed['ils_biblio_id'] !== '') {
+                            if ($dryRun) {
+                                $counts['suppressed']++;
+                            } elseif ($this->repository->suppressBiblioByIlsId($parsed['ils_biblio_id'])) {
+                                $counts['suppressed']++;
+                            }
+                        }
+                    } elseif ($dryRun) {
+                        $counts['updated']++;
+                    } else {
+                        $action = $this->repository->upsertSyncedBiblio($parsed['record']);
+                        if ($action === 'inserted') {
+                            $counts['inserted']++;
+                        } else {
+                            $counts['updated']++;
+                        }
+                    }
+                } catch (\Throwable $recEx) {
+                    $counts['failed']++;
+                    if (count($summary['sample_errors']) < 10) {
+                        $summary['sample_errors'][] = $recEx->getMessage();
+                    }
+                }
+
+                if ($maxRecords > 0 && $counts['fetched'] >= $maxRecords) {
+                    $summary['truncated_by_limit'] = true;
+                    return;
+                }
             }
 
             if (count($items) < $perPage) {
@@ -581,6 +769,7 @@ class KohaSyncService
         bool $autoSuppress,
         bool $dryRun,
         int $maxPages,
+        int $maxRecords,
         array &$counts,
         array &$summary
     ): void {
@@ -628,15 +817,9 @@ class KohaSyncService
                                 $counts['suppressed']++;
                             }
                         }
-                        continue;
-                    }
-
-                    if (!is_array($entry['record'])) {
+                    } elseif (!is_array($entry['record'])) {
                         $counts['failed']++;
-                        continue;
-                    }
-
-                    if ($dryRun) {
+                    } elseif ($dryRun) {
                         $counts['updated']++;
                     } else {
                         $action = $this->repository->upsertSyncedBiblio($entry['record']);
@@ -651,6 +834,11 @@ class KohaSyncService
                     if (count($summary['sample_errors']) < 10) {
                         $summary['sample_errors'][] = $recEx->getMessage();
                     }
+                }
+
+                if ($maxRecords > 0 && $counts['fetched'] >= $maxRecords) {
+                    $summary['truncated_by_limit'] = true;
+                    return;
                 }
             }
 

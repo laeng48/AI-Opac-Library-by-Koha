@@ -255,31 +255,72 @@
         win.focus();
     }
 
+    function fallbackCopyText(value) {
+        const activeEl = document.activeElement;
+        const container =
+            (activeEl && typeof activeEl.closest === 'function' && activeEl.closest('.modal, .offcanvas, [role="dialog"]')) ||
+            document.querySelector('.modal.show') ||
+            document.body;
+
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '0';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        ta.style.pointerEvents = 'none';
+        container.appendChild(ta);
+
+        let copied = false;
+        try {
+            ta.focus({ preventScroll: true });
+            ta.select();
+            ta.setSelectionRange(0, value.length);
+            copied = Boolean(document.execCommand('copy'));
+        } catch (_) {
+            copied = false;
+        } finally {
+            if (ta.parentNode) {
+                ta.parentNode.removeChild(ta);
+            }
+            if (activeEl && typeof activeEl.focus === 'function') {
+                try {
+                    activeEl.focus({ preventScroll: true });
+                } catch (_) {}
+            }
+        }
+        return copied;
+    }
+
     async function copyText(text, successMsg) {
         const value = String(text || '');
         if (!value) {
             api.toast('ไม่มีข้อความสำหรับคัดลอก', 'warning');
             return false;
         }
-        try {
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+
+        let copied = false;
+        if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            try {
                 await navigator.clipboard.writeText(value);
-            } else {
-                const ta = document.createElement('textarea');
-                ta.value = value;
-                ta.style.position = 'fixed';
-                ta.style.opacity = '0';
-                document.body.appendChild(ta);
-                ta.select();
-                document.execCommand('copy');
-                document.body.removeChild(ta);
+                copied = true;
+            } catch (_) {
+                copied = false;
             }
+        }
+
+        if (!copied) {
+            copied = fallbackCopyText(value);
+        }
+
+        if (copied) {
             api.toast(successMsg || 'คัดลอกไปยังคลิปบอร์ดแล้ว', 'success');
             return true;
-        } catch (_) {
-            api.toast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาเลือกข้อความแล้วกด Ctrl+C', 'warning');
-            return false;
         }
+
+        api.toast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาเลือกข้อความแล้วกด Ctrl+C', 'warning');
+        return false;
     }
 
     function downloadTextFile(content, filename, mimeType) {
