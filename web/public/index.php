@@ -14,6 +14,7 @@ use App\Controllers\Api\HoldController;
 use App\Controllers\Api\KohaSyncController;
 use App\Controllers\Api\MemberController;
 use App\Controllers\Api\SearchController;
+use App\Controllers\Api\SystemUpdateController;
 use App\Controllers\Web\PageController;
 use App\Core\Csrf;
 use App\Core\Response;
@@ -33,7 +34,9 @@ use App\Services\IlsAvailabilityService;
 use App\Services\KohaHoldService;
 use App\Services\KohaSyncService;
 use App\Services\LdapAuthService;
+use App\Services\MigrationService;
 use App\Services\SessionService;
+use App\Services\SystemUpdateService;
 
 $autoloadPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
 if (!is_file($autoloadPath)) {
@@ -96,6 +99,9 @@ $kohaHoldService = new KohaHoldService();
 $kohaSyncRepository = new KohaSyncRepository($pdo);
 $kohaSyncService = new KohaSyncService($kohaSyncRepository, $aiClientService);
 $kohaSyncController = new KohaSyncController($kohaSyncRepository, $kohaSyncService);
+$migrationService = new MigrationService($pdo);
+$systemUpdateService = new SystemUpdateService($pdo, $migrationService);
+$systemUpdateController = new SystemUpdateController($systemUpdateService, $migrationService);
 $authController = new AuthController($ldapAuthService, $userRepository, $sessionService, $csrf, $kohaHoldService);
 $adminController = new AdminController(
     $biblioRepository,
@@ -414,6 +420,24 @@ $router->post('/api/v1/admin/system/services/action', [$adminController, 'trigge
     $csrf->middleware(),
     $authMiddleware->requireAdmin(),
 ]);
+$router->get('/api/v1/admin/system/update/status', [$systemUpdateController, 'status'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/system/update/apply', [$systemUpdateController, 'apply'], [
+    $retrainRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/system/update/migrate', [$systemUpdateController, 'runMigrations'], [
+    $retrainRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
+$router->post('/api/v1/admin/system/update/rollback', [$systemUpdateController, 'rollback'], [
+    $retrainRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
+]);
 $router->get('/api/v1/admin/koha-sync/status', [$kohaSyncController, 'status'], [
     $authMiddleware->requireAdmin(),
 ]);
@@ -486,5 +510,32 @@ $router->patch('/api/v1/admin/reviews/{id}', [$engagementController, 'adminModer
 ]);
 
 $request = Router::captureRequestFromGlobals();
+
+// Maintenance Mode guard during active system updates (allows Admin & Health routes)
+$reqPath = (string) ($request['path'] ?? '/');
+if (
+    $systemUpdateService->isMaintenanceMode()
+    && !str_starts_with($reqPath, '/admin')
+    && !str_starts_with($reqPath, '/api/v1/admin')
+    && $reqPath !== '/api/v1/health'
+) {
+    if (str_starts_with($reqPath, '/api/')) {
+        Response::error('MAINTENANCE_MODE', 'System update is in progress. Please retry in a moment.', 503)->send();
+        exit;
+    }
+    Response::html(
+        '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<title>กำลังปรับปรุงระบบ | AI OPAC</title>'
+        . '<style>body{font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;}'
+        . '.box{max-width:460px;padding:2rem;background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;}'
+        . 'h1{font-size:1.35rem;margin:.5rem 0;}p{color:#475569;font-size:.95rem;line-height:1.6;}</style></head>'
+        . '<body><div class="box"><div style="font-size:2.5rem;">🔧</div><h1>ระบบกำลังอัปเดตเวอร์ชัน</h1>'
+        . '<p>ห้องสมุดกำลังปรับปรุงระบบและฐานข้อมูลอัตโนมัติ กรุณารอสักครู่แล้วรีเฟรชหน้าใหม่อีกครั้ง</p></div></body></html>',
+        503,
+        ['Retry-After' => '30']
+    )->send();
+    exit;
+}
+
 $response = $router->dispatch($request);
 $response->send();

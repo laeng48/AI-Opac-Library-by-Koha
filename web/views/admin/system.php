@@ -73,6 +73,109 @@ declare(strict_types=1);
         </div>
     </div>
 
+    <!-- Section 0: WordPress-Style System Update & Database Migration Manager -->
+    <div class="opac-card p-4 mb-4" id="systemUpdateManagerCard">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+            <div>
+                <h3 class="h6 fw-bold mb-1">
+                    <i class="bi bi-cloud-arrow-down-fill text-primary me-2"></i>จัดการอัปเดตเวอร์ชันระบบ &amp; Database Migration (GitHub Releases)
+                </h3>
+                <p class="small text-body-secondary mb-0">
+                    ตรวจสอบเวอร์ชันล่าสุดจาก GitHub, สำรองข้อมูลอัตโนมัติ, เปิด Maintenance Mode, อัปเดตโค้ด และรัน SQL Migration อัตโนมัติแบบ 1-Click
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" id="btnCheckGithubUpdate" class="btn btn-outline-primary btn-sm rounded-pill px-3">
+                    <i class="bi bi-github me-1"></i>เช็คอัปเดตจาก GitHub
+                </button>
+                <button type="button" id="btnRunDbMigrations" class="btn btn-outline-success btn-sm rounded-pill px-3 d-none">
+                    <i class="bi bi-database-up me-1"></i>รัน DB Migration (<span id="sysPendingMigBtnCount">0</span>)
+                </button>
+                <button type="button" id="btnApplySystemUpdate" class="btn btn-primary btn-sm rounded-pill px-3 d-none">
+                    <span id="sysUpdateApplySpinner" class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
+                    <i class="bi bi-rocket-takeoff me-1"></i>อัปเดตระบบตอนนี้
+                </button>
+                <button type="button" id="btnRollbackSystemUpdate" class="btn btn-outline-danger btn-sm rounded-pill px-3 d-none">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>Rollback
+                </button>
+            </div>
+        </div>
+
+        <!-- Version & Migration Status Row -->
+        <div class="row g-3 mb-3">
+            <div class="col-md-4">
+                <div class="p-3 rounded-3 border bg-body-tertiary h-100">
+                    <div class="small text-body-secondary mb-1">เวอร์ชันปัจจุบัน (Installed)</div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span id="sysAppCurrentVer" class="fs-5 fw-bold font-monospace">-</span>
+                        <span id="sysAppUpdateStatusBadge" class="badge text-bg-secondary">กำลังตรวจ...</span>
+                    </div>
+                    <div id="sysAppRepoMeta" class="small text-body-secondary mt-1 font-monospace">-</div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="p-3 rounded-3 border bg-body-tertiary h-100">
+                    <div class="small text-body-secondary mb-1">เวอร์ชันล่าสุดบน GitHub</div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span id="sysAppLatestVer" class="fs-5 fw-bold font-monospace">-</span>
+                        <a id="sysAppReleaseLink" href="#" target="_blank" rel="noopener" class="small text-decoration-none d-none">
+                            ดูบน GitHub <i class="bi bi-box-arrow-up-right"></i>
+                        </a>
+                    </div>
+                    <div id="sysAppCheckedAt" class="small text-body-secondary mt-1">ตรวจล่าสุด: -</div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="p-3 rounded-3 border bg-body-tertiary h-100">
+                    <div class="small text-body-secondary mb-1">สถานะ Database Migration</div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span id="sysMigrationBadge" class="badge text-bg-secondary">กำลังตรวจ...</span>
+                    </div>
+                    <div id="sysMigrationSummary" class="small text-body-secondary mt-1">-</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Release Notes / Changelog Box -->
+        <div id="sysReleaseNotesWrap" class="p-3 rounded-3 border mb-3 d-none">
+            <div class="small fw-bold mb-1">
+                <i class="bi bi-card-checklist text-primary me-1"></i>รายละเอียดการปรับปรุง (Release Notes): <span id="sysReleaseName" class="font-monospace"></span>
+            </div>
+            <pre id="sysReleaseNotesBody" class="small mb-0 text-body-secondary" style="white-space: pre-wrap; font-family: inherit;"></pre>
+        </div>
+
+        <!-- Pre-flight & CLI Fallback Info -->
+        <div id="sysPreflightRow" class="d-flex flex-wrap align-items-center gap-2 small mb-3"></div>
+        <div id="sysCliFallbackBox" class="alert alert-info py-2 px-3 small mb-3 d-none">
+            <i class="bi bi-terminal me-1"></i>
+            หากเว็บเซิร์ฟเวอร์ไม่มีสิทธิ์เขียนไฟล์ สามารถอัปเดตผ่าน CLI ได้ด้วยคำสั่ง:
+            <code id="sysCliCommandText" class="ms-1">php web/scripts/opac_update_cli.php --apply</code>
+        </div>
+
+        <!-- Live Execution Log Output -->
+        <div id="sysUpdateLogBox" class="p-3 rounded-3 border bg-dark text-light font-monospace small mb-3 d-none" style="max-height: 220px; overflow-y: auto; white-space: pre-wrap;"></div>
+
+        <!-- Recent Update History -->
+        <div id="sysUpdateHistoryWrap" class="d-none">
+            <div class="small fw-bold mb-2">ประวัติการอัปเดตระบบล่าสุด</div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle small mb-0">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>เวอร์ชัน</th>
+                            <th>วิธี</th>
+                            <th>สถานะ</th>
+                            <th>Migrations</th>
+                            <th>เวลา</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sysUpdateHistoryBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <!-- Section 1: Ollama Models Manager -->
     <div class="opac-card p-4 mb-4">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">

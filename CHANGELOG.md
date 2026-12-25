@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to **AI-Powered Library Discovery & Recommendation System (Next-Gen AI OPAC)** are documented in this file.
+
+## [1.1.0] - 2026-12-25
+
+### Added
+- **System Update & Auto-Migration Manager (WordPress-Style)**:
+  - Automatic update checker via GitHub Releases API (`laeng48/AI-Opac-Library-by-Koha`) with 6-hour caching and Admin sidebar notification badge.
+  - Database Migration Runner (`schema_migrations`) with automatic bootstrap for existing installations and 1-click pending migration execution.
+  - 1-Click Updater supporting both Git (`git fetch --tags` / `git pull --ff-only`) and GitHub Release ZIP packages while preserving `.env`, `web/storage/`, `data/`, and `ai-service/data/`.
+  - Pre-flight environment checks, automatic database & code backup, Maintenance Mode (`web/storage/maintenance.flag`), rollback support, audit history (`system_update_logs`), and CLI updater (`web/scripts/opac_update_cli.php`).
+- **OPAC Home & Dedicated Search Page**:
+  - Dedicated `/search` results view with faceted filters and automatic redirect from Home search queries.
+  - Full-width Discovery Hub showcase with **Recommended Reads** section and seamless scrollbar-free auto-scrolling carousels.
+
+### Fixed
+- **Koha Manual Sync**: Added automatic `/api/v1/items` + `/api/v1/biblios/{id}` fallback for Koha versions without `GET /api/v1/biblios`, plus OAI-PMH endpoint notice and web timeout protection.
+- **Citation Generator Copy**: Fixed clipboard copy inside Bootstrap 5 modals on HTTP origins (APA 7th, MLA 9th, Chicago, IEEE).
+
+---
+
+## How to Publish a New Release on GitHub
+
+1. Add any new database schema changes as a numbered SQL file in `database/migrations/` (e.g., `007_new_feature.sql`).
+2. Update `version` and `released_at` in `version.json` and document changes in `CHANGELOG.md`.
+3. Commit and push to `main`:
+   ```bash
+   git add -A
+   git commit -m "Release v1.2.0"
+   git push origin main
+   ```
+4. Create a **GitHub Release** tagged `v1.2.0` with the release notes. All installed OPAC instances will detect the update automatically in `/admin/system`.

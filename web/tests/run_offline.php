@@ -114,6 +114,7 @@ $testClasses = [
     \Tests\MarcFormatterTest::class,
     \Tests\Phase6KohaSyncTest::class,
     \Tests\Phase7UxEngagementTest::class,
+    \Tests\Phase8SystemUpdaterTest::class,
 ];
 
 $totalTests = 0;

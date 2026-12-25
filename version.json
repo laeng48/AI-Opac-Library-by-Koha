@@ -1,0 +1,9 @@
+{
+    "version": "1.1.0",
+    "released_at": "2026-12-25",
+    "channel": "stable",
+    "min_php": "8.1",
+    "min_python": "3.10",
+    "github_repo": "laeng48/AI-Opac-Library-by-Koha",
+    "release_notes": "Initial WordPress-style System Updater & Auto-Migration engine, Koha manual sync fallback, modal clipboard fix, and dedicated OPAC search page with auto-scrolling Discovery Hub."
+}

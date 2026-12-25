@@ -163,6 +163,9 @@ $adminNavGroups = [
                                 <?php foreach ($group['items'] as $item): ?>
                                     <a class="opac-admin-nav-link <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= $e($base . $item['href']) ?>" <?= $active === $item['key'] ? 'aria-current="page"' : '' ?>>
                                         <i class="bi <?= $e($item['icon']) ?>"></i><span><?= $e($item['label']) ?></span>
+                                        <?php if ($item['key'] === 'system'): ?>
+                                            <span class="badge text-bg-danger rounded-pill ms-auto d-none opac-sys-update-nav-badge" style="font-size: 0.68rem;"></span>
+                                        <?php endif; ?>
                                     </a>
                                 <?php endforeach; ?>
                             </div>
@@ -204,6 +207,9 @@ $adminNavGroups = [
                                 <?php foreach ($group['items'] as $item): ?>
                                     <a class="opac-admin-nav-link <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= $e($base . $item['href']) ?>" <?= $active === $item['key'] ? 'aria-current="page"' : '' ?>>
                                         <i class="bi <?= $e($item['icon']) ?>"></i><span><?= $e($item['label']) ?></span>
+                                        <?php if ($item['key'] === 'system'): ?>
+                                            <span class="badge text-bg-danger rounded-pill ms-auto d-none opac-sys-update-nav-badge" style="font-size: 0.68rem;"></span>
+                                        <?php endif; ?>
                                     </a>
                                 <?php endforeach; ?>
                             </div>

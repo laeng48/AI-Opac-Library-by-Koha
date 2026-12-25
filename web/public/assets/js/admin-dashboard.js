@@ -2118,7 +2118,320 @@
         else if (page === 'zero-results') initZeroResultsPage();
         else if (page === 'community') initAdminCommunityPage();
         else if (page === 'users') initUsersPage();
-        else if (page === 'system') initSystemPage();
+        else if (page === 'system') {
+            initSystemPage();
+            initSystemUpdateManager();
+        }
+        checkAdminSidebarUpdateBadge();
+    }
+
+    // =========================================================================
+    // 8. WordPress-Style System Update & DB Migration Manager
+    // =========================================================================
+    function updateSidebarUpdateBadges(data) {
+        if (!data || typeof data !== 'object') return;
+        const hasUpdate = Boolean(data.update_available);
+        const pendingMig = Number((data.migrations && data.migrations.pending_count) || 0);
+        document.querySelectorAll('.opac-sys-update-nav-badge').forEach(function (badge) {
+            if (hasUpdate) {
+                badge.textContent = 'v' + String(data.latest_version || 'New');
+                badge.classList.remove('d-none');
+            } else if (pendingMig > 0) {
+                badge.textContent = 'DB ' + String(pendingMig);
+                badge.classList.remove('d-none');
+            } else {
+                badge.classList.add('d-none');
+            }
+        });
+    }
+
+    async function checkAdminSidebarUpdateBadge() {
+        try {
+            const res = await api.get('/api/v1/admin/system/update/status', null, { silent: true });
+            if (res && res.data) {
+                updateSidebarUpdateBadges(res.data);
+            }
+        } catch (_) {}
+    }
+
+    function initSystemUpdateManager() {
+        const card = document.getElementById('systemUpdateManagerCard');
+        if (!card) return;
+
+        const checkBtn = document.getElementById('btnCheckGithubUpdate');
+        const applyBtn = document.getElementById('btnApplySystemUpdate');
+        const migBtn = document.getElementById('btnRunDbMigrations');
+        const rbBtn = document.getElementById('btnRollbackSystemUpdate');
+
+        if (checkBtn) {
+            checkBtn.addEventListener('click', function () {
+                loadSystemUpdateStatus(true);
+            });
+        }
+        if (applyBtn) {
+            applyBtn.addEventListener('click', handleApplySystemUpdate);
+        }
+        if (migBtn) {
+            migBtn.addEventListener('click', handleRunDbMigrations);
+        }
+        if (rbBtn) {
+            rbBtn.addEventListener('click', handleRollbackSystemUpdate);
+        }
+
+        loadSystemUpdateStatus(false);
+    }
+
+    async function loadSystemUpdateStatus(forceRefresh) {
+        const checkBtn = document.getElementById('btnCheckGithubUpdate');
+        if (checkBtn && forceRefresh) checkBtn.disabled = true;
+        try {
+            const res = await api.get(
+                '/api/v1/admin/system/update/status',
+                forceRefresh ? { refresh: '1' } : null,
+                { silent: !forceRefresh }
+            );
+            const d = (res && res.data) || {};
+            renderSystemUpdateStatus(d);
+            updateSidebarUpdateBadges(d);
+            if (forceRefresh) {
+                api.toast(
+                    d.update_available
+                        ? ('พบเวอร์ชันใหม่ v' + d.latest_version + ' บน GitHub')
+                        : 'ระบบเป็นเวอร์ชันล่าสุดแล้ว (v' + (d.current_version || '-') + ')',
+                    d.update_available ? 'info' : 'success'
+                );
+            }
+        } catch (_) {
+            const badge = document.getElementById('sysAppUpdateStatusBadge');
+            if (badge) {
+                badge.className = 'badge text-bg-danger';
+                badge.textContent = 'ตรวจไม่สำเร็จ';
+            }
+        } finally {
+            if (checkBtn) checkBtn.disabled = false;
+        }
+    }
+
+    function renderSystemUpdateStatus(d) {
+        const curEl = document.getElementById('sysAppCurrentVer');
+        const latestEl = document.getElementById('sysAppLatestVer');
+        const statusBadge = document.getElementById('sysAppUpdateStatusBadge');
+        const repoMeta = document.getElementById('sysAppRepoMeta');
+        const checkedAt = document.getElementById('sysAppCheckedAt');
+        const releaseLink = document.getElementById('sysAppReleaseLink');
+        const migBadge = document.getElementById('sysMigrationBadge');
+        const migSummary = document.getElementById('sysMigrationSummary');
+        const notesWrap = document.getElementById('sysReleaseNotesWrap');
+        const notesName = document.getElementById('sysReleaseName');
+        const notesBody = document.getElementById('sysReleaseNotesBody');
+        const preflightRow = document.getElementById('sysPreflightRow');
+        const cliBox = document.getElementById('sysCliFallbackBox');
+        const applyBtn = document.getElementById('btnApplySystemUpdate');
+        const migBtn = document.getElementById('btnRunDbMigrations');
+        const migBtnCount = document.getElementById('sysPendingMigBtnCount');
+        const rbBtn = document.getElementById('btnRollbackSystemUpdate');
+
+        if (curEl) curEl.textContent = 'v' + String(d.current_version || '-');
+        if (latestEl) latestEl.textContent = 'v' + String(d.latest_version || d.current_version || '-');
+        if (repoMeta) repoMeta.textContent = String(d.github_repo || '');
+        if (checkedAt) {
+            checkedAt.textContent = 'ตรวจล่าสุด: ' + String(d.checked_at || '-') + (d.cached ? ' (cache)' : '');
+        }
+        if (releaseLink && d.html_url) {
+            releaseLink.href = String(d.html_url);
+            releaseLink.classList.remove('d-none');
+        }
+
+        const hasUpdate = Boolean(d.update_available);
+        if (statusBadge) {
+            if (d.check_error) {
+                statusBadge.className = 'badge text-bg-warning text-dark';
+                statusBadge.textContent = 'เช็ค GitHub ไม่ได้';
+            } else if (hasUpdate) {
+                statusBadge.className = 'badge text-bg-danger';
+                statusBadge.textContent = 'มีเวอร์ชันใหม่!';
+            } else {
+                statusBadge.className = 'badge text-bg-success';
+                statusBadge.textContent = 'ล่าสุดแล้ว';
+            }
+        }
+
+        const mig = d.migrations || {};
+        const pendingCount = Number(mig.pending_count || 0);
+        const appliedCount = Number(mig.applied_count || 0);
+        if (migBadge) {
+            migBadge.className = pendingCount > 0 ? 'badge text-bg-warning text-dark' : 'badge text-bg-success';
+            migBadge.textContent = pendingCount > 0 ? ('รออัปเดต ' + pendingCount + ' ไฟล์') : 'Up to date';
+        }
+        if (migSummary) {
+            migSummary.textContent = 'รันแล้ว ' + appliedCount + ' / ' + Number(mig.total_files || 0) + ' ไฟล์';
+        }
+
+        if (notesWrap && notesBody) {
+            const notes = String(d.release_notes || '').trim();
+            if (notes) {
+                if (notesName) notesName.textContent = String(d.release_name || d.tag_name || '');
+                notesBody.textContent = notes;
+                notesWrap.classList.remove('d-none');
+            } else {
+                notesWrap.classList.add('d-none');
+            }
+        }
+
+        const pf = d.preflight || {};
+        if (preflightRow) {
+            const pills = [
+                { ok: Boolean(pf.root_writable), label: 'สิทธิ์เขียนไฟล์' },
+                { ok: Boolean(pf.git_available), label: 'Git พร้อมใช้' },
+                { ok: Boolean(pf.zip_available), label: 'ZIP พร้อมใช้' },
+            ];
+            preflightRow.innerHTML =
+                '<span class="text-body-secondary fw-semibold">Pre-flight:</span>' +
+                pills.map(function (p) {
+                    return '<span class="badge ' + (p.ok ? 'text-bg-success-subtle text-success border' : 'text-bg-secondary-subtle text-secondary border') + '">' +
+                        '<i class="bi ' + (p.ok ? 'bi-check-circle-fill' : 'bi-dash-circle') + ' me-1"></i>' +
+                        api.escapeHtml(p.label) + '</span>';
+                }).join('') +
+                (pf.recommended_method
+                    ? '<span class="badge text-bg-light border text-body">โหมดอัปเดต: <code>' + api.escapeHtml(String(pf.recommended_method)) + '</code></span>'
+                    : '');
+        }
+
+        if (cliBox) {
+            cliBox.classList.toggle('d-none', Boolean(pf.can_one_click_update));
+        }
+
+        if (applyBtn) {
+            applyBtn.classList.toggle('d-none', !(hasUpdate || pendingCount > 0));
+            applyBtn.disabled = !pf.can_one_click_update;
+        }
+        if (migBtn) {
+            migBtn.classList.toggle('d-none', pendingCount === 0);
+            if (migBtnCount) migBtnCount.textContent = String(pendingCount);
+        }
+
+        const recentLogs = Array.isArray(d.recent_logs) ? d.recent_logs : [];
+        if (rbBtn) {
+            const hasBackup = recentLogs.some(function (r) { return Boolean(r.backup_path); });
+            rbBtn.classList.toggle('d-none', !hasBackup);
+        }
+
+        const histWrap = document.getElementById('sysUpdateHistoryWrap');
+        const histBody = document.getElementById('sysUpdateHistoryBody');
+        if (histWrap && histBody) {
+            if (recentLogs.length === 0) {
+                histWrap.classList.add('d-none');
+            } else {
+                histWrap.classList.remove('d-none');
+                histBody.innerHTML = recentLogs.map(function (r) {
+                    const st = String(r.status || '');
+                    const stCls = st === 'completed' ? 'text-bg-success' : (st === 'failed' ? 'text-bg-danger' : 'text-bg-secondary');
+                    const mCount = Array.isArray(r.migrations_applied) ? r.migrations_applied.length : 0;
+                    return '<tr>' +
+                        '<td>#' + api.escapeHtml(String(r.id || '')) + '</td>' +
+                        '<td class="font-monospace">v' + api.escapeHtml(String(r.from_version || '')) + ' &rarr; v' + api.escapeHtml(String(r.to_version || '')) + '</td>' +
+                        '<td><code>' + api.escapeHtml(String(r.update_method || '')) + '</code></td>' +
+                        '<td><span class="badge ' + stCls + '">' + api.escapeHtml(st) + '</span></td>' +
+                        '<td>' + api.escapeHtml(String(mCount)) + '</td>' +
+                        '<td class="text-body-secondary">' + api.escapeHtml(String(r.started_at || '')) + '</td>' +
+                    '</tr>';
+                }).join('');
+            }
+        }
+    }
+
+    async function handleApplySystemUpdate() {
+        let confirmed = true;
+        if (window.Swal && typeof window.Swal.fire === 'function') {
+            const result = await window.Swal.fire({
+                icon: 'warning',
+                title: 'ยืนยันการอัปเดตระบบ?',
+                text: 'ระบบจะสำรองข้อมูล, เปิด Maintenance Mode ชั่วคราว, อัปเดตโค้ดจาก GitHub และรัน Database Migration อัตโนมัติ',
+                showCancelButton: true,
+                confirmButtonText: 'ยืนยันอัปเดตตอนนี้',
+                cancelButtonText: 'ยกเลิก',
+            });
+            confirmed = Boolean(result && result.isConfirmed);
+        }
+        if (!confirmed) return;
+
+        const btn = document.getElementById('btnApplySystemUpdate');
+        const spinner = document.getElementById('sysUpdateApplySpinner');
+        const logBox = document.getElementById('sysUpdateLogBox');
+        if (btn) btn.disabled = true;
+        if (spinner) spinner.classList.remove('d-none');
+        if (logBox) {
+            logBox.classList.remove('d-none');
+            logBox.textContent = 'กำลังดำเนินการอัปเดตระบบและฐานข้อมูล กรุณารอสักครู่...';
+        }
+
+        try {
+            const res = await api.post('/api/v1/admin/system/update/apply', { confirm: true });
+            const upd = (res && res.data && res.data.update) || {};
+            if (logBox && Array.isArray(upd.logs)) {
+                logBox.textContent = upd.logs.join('\n');
+            }
+            api.toast('อัปเดตระบบเรียบร้อยแล้ว (v' + (upd.to_version || '') + ')', 'success');
+            if (res && res.data && res.data.status) {
+                renderSystemUpdateStatus(res.data.status);
+                updateSidebarUpdateBadges(res.data.status);
+            } else {
+                await loadSystemUpdateStatus(true);
+            }
+        } catch (err) {
+            const detailLogs = err && err.details && err.details.update && Array.isArray(err.details.update.logs)
+                ? err.details.update.logs.join('\n')
+                : ((err && err.message) || 'การอัปเดตล้มเหลว');
+            if (logBox) {
+                logBox.classList.remove('d-none');
+                logBox.textContent = detailLogs;
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+            if (spinner) spinner.classList.add('d-none');
+        }
+    }
+
+    async function handleRunDbMigrations() {
+        const btn = document.getElementById('btnRunDbMigrations');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await api.post('/api/v1/admin/system/update/migrate', {});
+            const applied = (res && res.data && res.data.migration && res.data.migration.applied) || [];
+            api.toast('รัน Database Migration สำเร็จ ' + applied.length + ' ไฟล์', 'success');
+            await loadSystemUpdateStatus(false);
+        } catch (_) {
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function handleRollbackSystemUpdate() {
+        let confirmed = true;
+        if (window.Swal && typeof window.Swal.fire === 'function') {
+            const result = await window.Swal.fire({
+                icon: 'warning',
+                title: 'ยืนยันการ Rollback เวอร์ชัน?',
+                text: 'ระบบจะย้อนโค้ดกลับไปยัง commit ก่อนการอัปเดตครั้งล่าสุด',
+                showCancelButton: true,
+                confirmButtonText: 'ยืนยัน Rollback',
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#dc2626',
+            });
+            confirmed = Boolean(result && result.isConfirmed);
+        }
+        if (!confirmed) return;
+
+        const btn = document.getElementById('btnRollbackSystemUpdate');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await api.post('/api/v1/admin/system/update/rollback', { confirm: true });
+            api.toast((res && res.data && res.data.rollback && res.data.rollback.message) || 'Rollback สำเร็จ', 'success');
+            await loadSystemUpdateStatus(true);
+        } catch (_) {
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     }
 
     if (document.readyState === 'loading') {
