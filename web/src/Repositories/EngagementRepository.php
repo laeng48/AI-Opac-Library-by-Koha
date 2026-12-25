@@ -95,6 +95,61 @@ final class EngagementRepository
     }
 
     /**
+     * Fetch recommended/featured active biblios for Discovery Hub.
+     * Prioritizes well-described, recently published, highly rated books,
+     * preferring items not already shown in excluded IDs when catalog size permits.
+     *
+     * @param list<int> $excludeIds
+     * @return list<array<string, mixed>>
+     */
+    public function getRecommendedBooks(int $limit = 12, array $excludeIds = []): array
+    {
+        $safeLimit = max(1, min(50, $limit));
+        $fetchLimit = min(100, $safeLimit + count($excludeIds));
+
+        $stmt = $this->pdo->prepare(
+            'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
+                    b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
+                    b.shelving_location, b.popularity_score, b.avg_rating, b.rating_count,
+                    b.imported_at,
+                    COALESCE(c.available_copies, 0) AS available_copies,
+                    COALESCE(c.total_copies, 0) AS total_copies
+             FROM biblios b
+             LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
+             WHERE b.is_active = 1
+             ORDER BY
+                 CASE WHEN b.cover_url IS NOT NULL AND b.cover_url <> \'\' THEN 1 ELSE 0 END DESC,
+                 CASE WHEN b.pub_year IS NOT NULL THEN b.pub_year ELSE 0 END DESC,
+                 b.avg_rating DESC,
+                 b.popularity_score DESC,
+                 b.id DESC
+             LIMIT :limit'
+        );
+        $stmt->bindValue(':limit', $fetchLimit, PDO::PARAM_INT);
+        $stmt->execute();
+
+        /** @var list<array<string, mixed>> $rows */
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($excludeIds === [] || count($rows) <= $safeLimit) {
+            return array_slice($rows, 0, $safeLimit);
+        }
+
+        $excludeMap = array_fill_keys(array_map('intval', $excludeIds), true);
+        $preferred = [];
+        $fallback = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row['id'] ?? 0);
+            if (!isset($excludeMap[$id])) {
+                $preferred[] = $row;
+            } else {
+                $fallback[] = $row;
+            }
+        }
+
+        return array_slice(array_merge($preferred, $fallback), 0, $safeLimit);
+    }
+
+    /**
      * List published library news ordered by pinned first, then newest published_at.
      *
      * @return list<array<string, mixed>>

@@ -33,6 +33,13 @@ final class PageController
         $query = is_array($request['query'] ?? null) ? $request['query'] : [];
         $user = is_array($request['user'] ?? null) ? $request['user'] : null;
 
+        $initialQuery = $this->extractSearchQuery($query);
+        if ($this->hasActiveSearchQuery($initialQuery)) {
+            $qs = http_build_query(array_filter($query, static fn (mixed $v): bool => is_scalar($v) && trim((string) $v) !== ''));
+            $target = $this->resolveBaseUrl() . '/search' . ($qs !== '' ? '?' . $qs : '');
+            return Response::html('', 302, ['Location' => $target]);
+        }
+
         $totalCatalogCount = 0;
         try {
             $totalCatalogCount = $this->biblioRepository->countActive();
@@ -46,26 +53,89 @@ final class PageController
             'user' => $user,
             'locale' => $this->resolveLocale($request),
             'extraScripts' => ['/assets/js/search.js'],
-            'initialQuery' => [
-                'q' => is_string($query['q'] ?? null) ? trim($query['q']) : '',
-                'year_from' => is_string($query['year_from'] ?? null) ? trim($query['year_from']) : '',
-                'year_to' => is_string($query['year_to'] ?? null) ? trim($query['year_to']) : '',
-                'lang' => is_string($query['lang'] ?? null) ? trim($query['lang']) : '',
-                'subject' => is_string($query['subject'] ?? null) ? trim($query['subject']) : '',
-                'available_only' => ($query['available_only'] ?? '') === '1' || ($query['available_only'] ?? '') === 'true',
-                'item_type' => is_string($query['item_type'] ?? null) ? trim($query['item_type']) : '',
-                'branch' => is_string($query['branch'] ?? null) ? trim($query['branch']) : '',
-                'location' => is_string($query['location'] ?? null) ? trim($query['location']) : '',
-                'sort' => is_string($query['sort'] ?? null) ? trim($query['sort']) : 'relevance',
-                'adv_field' => is_string($query['adv_field'] ?? null) ? trim($query['adv_field']) : 'all',
-                'adv_op' => is_string($query['adv_op'] ?? null) ? trim($query['adv_op']) : 'AND',
-                'adv_q2' => is_string($query['adv_q2'] ?? null) ? trim($query['adv_q2']) : '',
-                'adv_field2' => is_string($query['adv_field2'] ?? null) ? trim($query['adv_field2']) : 'all',
-            ],
+            'initialQuery' => $initialQuery,
             'totalCatalogCount' => $totalCatalogCount,
         ]);
 
         return Response::html($html, 200);
+    }
+
+    /**
+     * GET /search
+     *
+     * @param array<string, mixed> $request
+     */
+    public function search(array $request): Response
+    {
+        /** @var array<string, mixed> $query */
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $totalCatalogCount = 0;
+        try {
+            $totalCatalogCount = $this->biblioRepository->countActive();
+        } catch (\Throwable) {
+            $totalCatalogCount = 0;
+        }
+
+        $initialQuery = $this->extractSearchQuery($query);
+        $pageTitle = $initialQuery['q'] !== ''
+            ? 'ผลการสืบค้น: ' . $initialQuery['q']
+            : 'ผลการสืบค้นทรัพยากรสารสนเทศ';
+
+        $html = $this->renderPage('public/search', [
+            'title' => $pageTitle,
+            'activeNav' => 'home',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'extraScripts' => ['/assets/js/search.js'],
+            'initialQuery' => $initialQuery,
+            'totalCatalogCount' => $totalCatalogCount,
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    private function extractSearchQuery(array $query): array
+    {
+        return [
+            'q' => is_string($query['q'] ?? null) ? trim($query['q']) : '',
+            'year_from' => is_string($query['year_from'] ?? null) ? trim($query['year_from']) : '',
+            'year_to' => is_string($query['year_to'] ?? null) ? trim($query['year_to']) : '',
+            'lang' => is_string($query['lang'] ?? null) ? trim($query['lang']) : '',
+            'subject' => is_string($query['subject'] ?? null) ? trim($query['subject']) : '',
+            'available_only' => ($query['available_only'] ?? '') === '1' || ($query['available_only'] ?? '') === 'true',
+            'item_type' => is_string($query['item_type'] ?? null) ? trim($query['item_type']) : '',
+            'branch' => is_string($query['branch'] ?? null) ? trim($query['branch']) : '',
+            'location' => is_string($query['location'] ?? null) ? trim($query['location']) : '',
+            'sort' => is_string($query['sort'] ?? null) ? trim($query['sort']) : 'relevance',
+            'adv_field' => is_string($query['adv_field'] ?? null) ? trim($query['adv_field']) : 'all',
+            'adv_op' => is_string($query['adv_op'] ?? null) ? trim($query['adv_op']) : 'AND',
+            'adv_q2' => is_string($query['adv_q2'] ?? null) ? trim($query['adv_q2']) : '',
+            'adv_field2' => is_string($query['adv_field2'] ?? null) ? trim($query['adv_field2']) : 'all',
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $initialQuery
+     */
+    private function hasActiveSearchQuery(array $initialQuery): bool
+    {
+        return ($initialQuery['q'] ?? '') !== ''
+            || ($initialQuery['subject'] ?? '') !== ''
+            || ($initialQuery['item_type'] ?? '') !== ''
+            || ($initialQuery['branch'] ?? '') !== ''
+            || ($initialQuery['location'] ?? '') !== ''
+            || ($initialQuery['year_from'] ?? '') !== ''
+            || ($initialQuery['year_to'] ?? '') !== ''
+            || ($initialQuery['lang'] ?? '') !== ''
+            || !empty($initialQuery['available_only'])
+            || ($initialQuery['adv_q2'] ?? '') !== ''
+            || (($initialQuery['adv_field'] ?? 'all') !== '' && ($initialQuery['adv_field'] ?? 'all') !== 'all');
     }
 
     /**

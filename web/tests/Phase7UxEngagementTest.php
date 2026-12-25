@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Controllers\Api\EngagementController;
+use App\Controllers\Web\PageController;
+use App\Core\Csrf;
 use App\Repositories\BiblioRepository;
 use App\Repositories\EngagementRepository;
 use App\Support\I18n;
@@ -287,5 +289,46 @@ final class Phase7UxEngagementTest extends TestCase
 
         // Valid custom zone remains untouched
         $this->assertSame('โซนหนังสือหายาก', $zones[1]['zone_name_th']);
+    }
+
+    public function testHomeShowsFullDiscoveryHubAndSearchQueriesUseDedicatedSearchPage(): void
+    {
+        $pdo = new InMemoryOpacPdo();
+        $pdo->seedBiblio(1, ['title' => 'AI Fundamentals', 'pub_year' => 2025, 'popularity_score' => 50.0]);
+        $pdo->seedBiblio(2, ['title' => 'Data Engineering', 'pub_year' => 2024, 'popularity_score' => 20.0]);
+
+        $csrf = new Csrf(str_repeat('b', 64));
+        $pageController = new PageController($csrf, new BiblioRepository($pdo));
+
+        // 1. Home page without query renders full Discovery Hub (including recommended strip) and NO filter/results sidebar
+        $homeRes = $pageController->home(['path' => '/', 'query' => []]);
+        $this->assertSame(200, $homeRes->getStatusCode());
+        $homeHtml = (string) $homeRes->getRawBody();
+        $this->assertStringContainsString('data-search-redirect="1"', $homeHtml);
+        $this->assertStringContainsString('id="opacDiscoveryRecommendedStrip"', $homeHtml);
+        $this->assertStringContainsString('data-autoscroll="1"', $homeHtml);
+        $this->assertStringNotContainsString('id="opacFilterForm"', $homeHtml);
+        $this->assertStringNotContainsString('id="opacSearchResults"', $homeHtml);
+
+        // 2. Home page with ?q=... redirects to /search?q=...
+        $redirectRes = $pageController->home(['path' => '/', 'query' => ['q' => 'AI']]);
+        $this->assertSame(302, $redirectRes->getStatusCode());
+        $this->assertStringContainsString('/search?q=AI', (string) ($redirectRes->getHeaders()['Location'] ?? ''));
+
+        // 3. Dedicated /search page renders faceted filters and search results workspace
+        $searchRes = $pageController->search(['path' => '/search', 'query' => ['q' => 'AI']]);
+        $this->assertSame(200, $searchRes->getStatusCode());
+        $searchHtml = (string) $searchRes->getRawBody();
+        $this->assertStringContainsString('id="opacFilterForm"', $searchHtml);
+        $this->assertStringContainsString('id="opacSearchResults"', $searchHtml);
+        $this->assertStringNotContainsString('id="opacDiscoveryHubSection"', $searchHtml);
+
+        // 4. Discovery Hub API returns recommended_books alongside new_arrivals and popular_books
+        $engController = new EngagementController(new BiblioRepository($pdo), new EngagementRepository($pdo));
+        $hubRes = $engController->discoveryHub(['query' => ['limit' => 10]]);
+        $this->assertSame(200, $hubRes->getStatusCode());
+        $hubData = $hubRes->getPayload()['data'];
+        $this->assertArrayHasKey('recommended_books', $hubData);
+        $this->assertTrue(count($hubData['recommended_books']) > 0);
     }
 }

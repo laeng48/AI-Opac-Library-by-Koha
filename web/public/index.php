@@ -122,6 +122,7 @@ $router = new Router();
 if (class_exists(PageController::class)) {
     $pageController = new PageController($csrf, $biblioRepository);
     $router->get('/', [$pageController, 'home'], [$authMiddleware->optional()]);
+    $router->get('/search', [$pageController, 'search'], [$authMiddleware->optional()]);
     $router->get('/books/{id}', [$pageController, 'bookDetail'], [$authMiddleware->optional()]);
     $router->get('/login', [$pageController, 'login'], [$authMiddleware->optional()]);
     $router->get('/lists/{token}', [$pageController, 'sharedList'], [$authMiddleware->optional()]);

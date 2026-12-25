@@ -37,6 +37,10 @@
             return;
         }
 
+        const isRedirectMode =
+            searchForm.getAttribute('data-search-redirect') === '1' ||
+            !document.getElementById('opacSearchResults');
+
         // Submit main search
         searchForm.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -65,7 +69,9 @@
                 if (advOp) advOp.value = 'AND';
                 if (advQ2) advQ2.value = '';
                 if (advField2) advField2.value = 'all';
-                pushStateAndSearch(collectStateFromInputs(1));
+                if (!isRedirectMode) {
+                    pushStateAndSearch(collectStateFromInputs(1));
+                }
             });
         }
 
@@ -167,17 +173,19 @@
             }
         });
 
-        // Sync on browser Back / Forward
-        window.addEventListener('popstate', function () {
-            const state = readStateFromUrl();
-            applyStateToInputs(state);
-            executeSearch(state);
-        });
+        if (!isRedirectMode) {
+            // Sync on browser Back / Forward
+            window.addEventListener('popstate', function () {
+                const state = readStateFromUrl();
+                applyStateToInputs(state);
+                executeSearch(state);
+            });
 
-        // Initial load from URL
-        const initialState = readStateFromUrl();
-        applyStateToInputs(initialState);
-        executeSearch(initialState);
+            // Initial load from URL
+            const initialState = readStateFromUrl();
+            applyStateToInputs(initialState);
+            executeSearch(initialState);
+        }
     }
 
     function readStateFromUrl() {
@@ -291,6 +299,16 @@
         }
 
         const queryString = qs.toString();
+        const searchForm = document.getElementById('opacSearchForm');
+        const isRedirectMode =
+            (searchForm && searchForm.getAttribute('data-search-redirect') === '1') ||
+            !document.getElementById('opacSearchResults');
+
+        if (isRedirectMode) {
+            window.location.href = api.url('/search' + (queryString ? '?' + queryString : ''));
+            return;
+        }
+
         const nextUrl = window.location.pathname + (queryString ? '?' + queryString : '');
         window.history.pushState(state, '', nextUrl);
         executeSearch(state);
