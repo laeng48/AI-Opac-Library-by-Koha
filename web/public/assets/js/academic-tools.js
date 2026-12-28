@@ -608,6 +608,91 @@
         initAcademicTools();
     }
 
+    /**
+     * Build an OpenURL 1.0 COinS <span class="Z3988"> HTML string for Zotero / Mendeley
+     * browser connectors on dynamically rendered book cards.
+     */
+    function buildCoinsSpanHtml(book, bookUrl) {
+        if (!book || typeof book !== 'object') return '';
+        const rawTitle = String(book.title || '').trim().replace(/[/:;,.]+$/, '');
+        const rawSubtitle = String(book.subtitle || '').trim().replace(/[/:;,.]+$/, '');
+        const fullTitle = rawSubtitle ? rawTitle + ': ' + rawSubtitle : rawTitle;
+        if (!fullTitle) return '';
+
+        const itemType = String(book.item_type || '').trim().toUpperCase();
+        const isJournal = itemType === 'SERIAL' || itemType === 'JOURNAL' || itemType === 'PERIODICAL';
+        const isThesis = itemType === 'THESIS' || itemType === 'DISSERTATION';
+
+        const pairs = [
+            ['url_ver', 'Z39.88-2004'],
+            ['ctx_ver', 'Z39.88-2004'],
+            ['rfr_id', 'info:sid/opac.ai.library'],
+        ];
+
+        if (isJournal) {
+            pairs.push(['rft_val_fmt', 'info:ofi/fmt:kev:mtx:journal']);
+            pairs.push(['rft.genre', 'journal']);
+            pairs.push(['rft.jtitle', fullTitle]);
+        } else if (isThesis) {
+            pairs.push(['rft_val_fmt', 'info:ofi/fmt:kev:mtx:dissertation']);
+            pairs.push(['rft.title', fullTitle]);
+        } else {
+            pairs.push(['rft_val_fmt', 'info:ofi/fmt:kev:mtx:book']);
+            pairs.push(['rft.genre', 'book']);
+            pairs.push(['rft.btitle', fullTitle]);
+        }
+
+        const authors = [];
+        if (book.author && String(book.author).trim() !== '') {
+            authors.push(String(book.author).trim().replace(/[/:;,.]+$/, ''));
+        }
+        let extraAuthors = book.additional_authors;
+        if (typeof extraAuthors === 'string' && extraAuthors.trim() !== '') {
+            try { extraAuthors = JSON.parse(extraAuthors); } catch (_) { extraAuthors = []; }
+        }
+        if (Array.isArray(extraAuthors)) {
+            extraAuthors.forEach(function (a) {
+                const clean = String(a || '').trim().replace(/[/:;,.]+$/, '');
+                if (clean && authors.indexOf(clean) === -1) authors.push(clean);
+            });
+        }
+        authors.forEach(function (a) { pairs.push(['rft.au', a]); });
+
+        const yearMatch = String(book.pub_year || '').match(/(\d{4})/);
+        if (yearMatch) pairs.push(['rft.date', yearMatch[1]]);
+        if (book.publisher && String(book.publisher).trim() !== '') {
+            pairs.push(['rft.pub', String(book.publisher).trim()]);
+        }
+        if (book.edition && String(book.edition).trim() !== '') {
+            pairs.push(['rft.edition', String(book.edition).trim()]);
+        }
+        const isbnMatch = String(book.isbn || '').match(/([0-9Xx\-]{8,20})/);
+        if (isbnMatch) {
+            pairs.push([isJournal ? 'rft.issn' : 'rft.isbn', isbnMatch[1].replace(/^-+|-+$/g, '')]);
+        }
+        if (book.language && String(book.language).trim() !== '') {
+            pairs.push(['rft.language', String(book.language).trim()]);
+        }
+        if (bookUrl && /^https?:\/\//i.test(String(bookUrl))) {
+            pairs.push(['rft_id', String(bookUrl)]);
+        }
+
+        const titleAttr = pairs
+            .map(function (kv) { return kv[0] + '=' + encodeURIComponent(kv[1]); })
+            .join('&');
+
+        return '<span class="Z3988" title="' + api.escapeHtml(titleAttr) + '" aria-hidden="true"></span>';
+    }
+
+    /**
+     * Notify Zotero Connector browser extension that COinS items were dynamically updated.
+     */
+    function notifyZotero() {
+        try {
+            document.dispatchEvent(new Event('ZoteroItemUpdated', { bubbles: true, cancelable: true }));
+        } catch (_) {}
+    }
+
     window.OpacAcademic = {
         getCart: getCart,
         hasInCart: hasInCart,
@@ -623,5 +708,7 @@
         fetchBatchCitations: fetchBatchCitations,
         downloadBatchFile: downloadBatchFile,
         openBatchCitationModal: openBatchCitationModal,
+        buildCoinsSpanHtml: buildCoinsSpanHtml,
+        notifyZotero: notifyZotero,
     };
 })(window, document);

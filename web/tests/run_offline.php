@@ -115,6 +115,7 @@ $testClasses = [
     \Tests\Phase6KohaSyncTest::class,
     \Tests\Phase7UxEngagementTest::class,
     \Tests\Phase8SystemUpdaterTest::class,
+    \Tests\CoinsMetadataTest::class,
 ];
 
 $totalTests = 0;

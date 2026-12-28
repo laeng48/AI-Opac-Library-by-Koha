@@ -35,6 +35,7 @@ $tr = static function (string $key, string $fallbackTh, string $fallbackEn) use 
 $styles = is_array($extraStyles ?? null) ? $extraStyles : [];
 $externalScripts = is_array($extraExternalScripts ?? null) ? $extraExternalScripts : [];
 $scripts = is_array($extraScripts ?? null) ? $extraScripts : [];
+$headMetaTags = is_array($extraHeadMeta ?? null) ? $extraHeadMeta : [];
 
 $needsOnboarding = $currentUser !== null
     && (empty($currentUser['onboarding_completed']) || empty($currentUser['pdpa_consent_at']));
@@ -65,6 +66,11 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     <meta name="csrf-token" content="<?= $e($csrfToken ?? '') ?>">
     <meta name="app-base-url" content="<?= $e($base) ?>">
     <meta name="description" content="ระบบสืบค้นและแนะนำหนังสือห้องสมุดอัจฉริยะ (Next-Gen AI OPAC)">
+    <?php foreach ($headMetaTags as $metaTag): ?>
+        <?php if (is_array($metaTag) && !empty($metaTag['name']) && isset($metaTag['content']) && (string) $metaTag['content'] !== ''): ?>
+            <meta name="<?= $e($metaTag['name']) ?>" content="<?= $e($metaTag['content']) ?>">
+        <?php endif; ?>
+    <?php endforeach; ?>
 
     <!-- Prevent Light/Dark FOUC -->
     <script>

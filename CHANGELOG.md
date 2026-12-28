@@ -2,6 +2,13 @@
 
 All notable changes to **AI-Powered Library Discovery & Recommendation System (Next-Gen AI OPAC)** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Zotero / Mendeley 1-Click Citation Detection (COinS + Bibliographic Meta Tags)**:
+  - Added `App\Support\CoinsMetadata` generating OpenURL 1.0 COinS (`<span class="Z3988">`), Highwire Press (`citation_*`), and Dublin Core (`DC.*`) `<meta>` tags for Books, Serials/Journals, and Theses.
+  - Embedded `<meta>` tags and COinS spans on Book Detail pages (`/books/{id}`), plus dynamic COinS injection with `ZoteroItemUpdated` event dispatch on Search Results (`/search`) and Shared Reading Lists (`/lists/{token}`).
+
 ## [1.1.0] - 2026-12-25
 
 ### Added

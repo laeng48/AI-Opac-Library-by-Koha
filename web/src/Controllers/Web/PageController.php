@@ -7,6 +7,7 @@ namespace App\Controllers\Web;
 use App\Core\Csrf;
 use App\Core\Response;
 use App\Repositories\BiblioRepository;
+use App\Support\CoinsMetadata;
 use App\Support\I18n;
 use RuntimeException;
 
@@ -176,6 +177,12 @@ final class PageController
             ? (string) $book['title']
             : 'ไม่พบรายการหนังสือ';
 
+        $extraHeadMeta = [];
+        if (is_array($book)) {
+            $bookUrl = $this->resolveAbsoluteUrl('/books/' . (int) ($book['id'] ?? 0));
+            $extraHeadMeta = CoinsMetadata::buildHeadMetaTags($book, $bookUrl);
+        }
+
         $html = $this->renderPage('public/book-detail', [
             'title' => $pageTitle,
             'activeNav' => 'book',
@@ -183,6 +190,7 @@ final class PageController
             'locale' => $this->resolveLocale($request),
             'book' => $book,
             'similarBooks' => $similarBooks,
+            'extraHeadMeta' => $extraHeadMeta,
             'extraScripts' => [],
         ]);
 
@@ -859,10 +867,29 @@ final class PageController
             'locale' => $locale,
             't' => $t,
             'activeNav' => (string) ($data['activeNav'] ?? 'home'),
+            'extraHeadMeta' => is_array($data['extraHeadMeta'] ?? null) ? $data['extraHeadMeta'] : [],
             'extraStyles' => is_array($data['extraStyles'] ?? null) ? $data['extraStyles'] : [],
             'extraExternalScripts' => is_array($data['extraExternalScripts'] ?? null) ? $data['extraExternalScripts'] : [],
             'extraScripts' => is_array($data['extraScripts'] ?? null) ? $data['extraScripts'] : [],
         ]);
+    }
+
+    private function resolveAbsoluteUrl(string $path): string
+    {
+        $configured = rtrim((string) ($_ENV['APP_URL'] ?? getenv('APP_URL') ?: ''), '/');
+        if ($configured !== '' && preg_match('/^https?:\/\//i', $configured) === 1) {
+            return $configured . '/' . ltrim($path, '/');
+        }
+
+        $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        if ($host === '') {
+            return '';
+        }
+        $https = !empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off';
+        $scheme = $https ? 'https' : 'http';
+        $base = $this->resolveBaseUrl();
+
+        return $scheme . '://' . $host . $base . '/' . ltrim($path, '/');
     }
 
     /**

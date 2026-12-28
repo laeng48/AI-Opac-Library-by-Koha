@@ -84,6 +84,7 @@ $decodeList = static function (mixed $raw): array {
             <!-- Left / Main Metadata Column -->
             <div class="col-lg-8">
                 <article class="opac-card p-4 mb-4">
+                    <?= \App\Support\CoinsMetadata::renderCoinsSpan($book) ?>
                     <div class="row g-4">
                         <div class="col-sm-4 col-md-3 d-flex justify-content-center justify-content-sm-start">
                             <?php

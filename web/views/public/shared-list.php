@@ -109,10 +109,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 var bId = Number(it.biblio_id || it.id || 0);
                 var detailUrl = api.url('/books/' + bId);
                 var inCart = window.OpacAcademic && typeof window.OpacAcademic.hasInCart === 'function' && window.OpacAcademic.hasInCart(bId);
+                var coinsSpanHtml = window.OpacAcademic && typeof window.OpacAcademic.buildCoinsSpanHtml === 'function'
+                    ? window.OpacAcademic.buildCoinsSpanHtml(it, window.location.origin + detailUrl)
+                    : '';
                 var col = document.createElement('div');
                 col.className = 'col-md-6';
                 col.innerHTML =
                     '<article class="opac-card opac-book-card p-4 h-100 d-flex flex-column">' +
+                    coinsSpanHtml +
                     '<h2 class="h6 fw-bold mb-1"><a href="' + api.escapeHtml(detailUrl) + '" class="text-body text-decoration-none">' +
                     api.escapeHtml(it.title || 'ไม่มีชื่อเรื่อง') +
                     '</a></h2>' +
@@ -145,6 +149,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 grid.appendChild(col);
             });
+            if (window.OpacAcademic && typeof window.OpacAcademic.notifyZotero === 'function') {
+                window.OpacAcademic.notifyZotero();
+            }
         } catch (err) {
             container.innerHTML =
                 '<div class="opac-card p-5 text-center">' +

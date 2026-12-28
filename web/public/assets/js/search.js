@@ -569,6 +569,10 @@
             resultsEl.appendChild(buildBookCard(book, rankPos, lastSearchLogId));
         });
 
+        if (window.OpacAcademic && typeof window.OpacAcademic.notifyZotero === 'function') {
+            window.OpacAcademic.notifyZotero();
+        }
+
         renderPagination(total, page, limit, state);
         hydrateLiveAvailability(items);
     }
@@ -852,7 +856,13 @@
         const cartBtnIcon = inCart ? 'bi-cart-check-fill' : 'bi-cart-plus';
         const cartBtnLabel = inCart ? 'อยู่ในตะกร้าแล้ว' : '+ ตะกร้า';
 
+        const coinsSpanHtml =
+            window.OpacAcademic && typeof window.OpacAcademic.buildCoinsSpanHtml === 'function'
+                ? window.OpacAcademic.buildCoinsSpanHtml(book, window.location.origin + detailUrl)
+                : '';
+
         card.innerHTML =
+            coinsSpanHtml +
             '<div class="d-flex gap-3">' +
             '<a href="' +
             api.escapeHtml(detailUrl) +
