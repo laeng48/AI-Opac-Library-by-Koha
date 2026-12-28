@@ -1141,8 +1141,9 @@ final class InMemoryOpacStatement extends PDOStatement
 
         // Discovery Hub: New Books (excluding serials) vs New Journals (serials only)
         if (str_contains($normalized, 'FROM biblios b LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id WHERE b.is_active = 1')
-            && (str_contains($normalized, 'AND NOT ( UPPER(COALESCE(b.item_type') || str_contains($normalized, 'AND ( UPPER(COALESCE(b.item_type'))) {
-            $journalsOnly = str_contains($normalized, 'AND ( UPPER(COALESCE(b.item_type');
+            && (str_contains($normalized, 'AND NOT (UPPER(COALESCE(b.item_type') || str_contains($normalized, 'AND (UPPER(COALESCE(b.item_type')
+                || str_contains($normalized, 'AND NOT ( UPPER(COALESCE(b.item_type') || str_contains($normalized, 'AND ( UPPER(COALESCE(b.item_type'))) {
+            $journalsOnly = str_contains($normalized, 'AND (UPPER(COALESCE(b.item_type') || str_contains($normalized, 'AND ( UPPER(COALESCE(b.item_type');
             $limit = (int) ($this->bindings[':limit'] ?? 14);
             $serialTypes = ['SERIAL', 'SERIALS', 'JOURNAL', 'JOURNALS', 'PERIODICAL', 'PERIODICALS', 'CR', 'PER', 'SER', 'MAG', 'MAGAZINE', 'NEWSPAPER', 'NP', 'EJOURNAL', 'E-JOURNAL'];
             $serialBiblioIds = [];
@@ -1156,10 +1157,24 @@ final class InMemoryOpacStatement extends PDOStatement
                 }
                 $it = strtoupper(trim((string) ($b['item_type'] ?? '')));
                 $rawIt = (string) ($b['item_type'] ?? '');
+                $rawMarc = (string) ($b['raw_marc_json'] ?? '');
+                $marcIsSerial = false;
+                if ($rawMarc !== '') {
+                    if (str_contains($rawMarc, '"022"')) {
+                        $marcIsSerial = true;
+                    } else {
+                        $decodedMarc = json_decode($rawMarc, true);
+                        $ldr = is_array($decodedMarc) ? (string) ($decodedMarc['leader'] ?? '') : '';
+                        if (strlen($ldr) >= 8 && strtolower($ldr[7]) === 's') {
+                            $marcIsSerial = true;
+                        }
+                    }
+                }
                 $isSerial = in_array($it, $serialTypes, true)
                     || str_contains($rawIt, 'วารสาร')
                     || str_contains($rawIt, 'นิตยสาร')
                     || str_contains($rawIt, 'สิ่งพิมพ์ต่อเนื่อง')
+                    || $marcIsSerial
                     || isset($serialBiblioIds[(int) $b['id']]);
                 if ($journalsOnly && !$isSerial) {
                     continue;

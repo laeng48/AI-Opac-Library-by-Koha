@@ -37,6 +37,29 @@ final class EngagementRepository
     // =========================================================================
 
     /**
+     * Build the reusable SQL predicate that identifies a serial/journal record
+     * via Koha item_type, MARC 21 Leader position 7 ('s' = Serial), MARC Tag 022 (ISSN),
+     * or linked serial_holdings rows.
+     */
+    private function buildSerialPredicateSql(bool $includeHoldingsSubquery): string
+    {
+        $parts = [
+            "UPPER(COALESCE(b.item_type, '')) IN ('SERIAL', 'SERIALS', 'JOURNAL', 'JOURNALS', 'PERIODICAL', 'PERIODICALS', 'CR', 'PER', 'SER', 'MAG', 'MAGAZINE', 'NEWSPAPER', 'NP', 'EJOURNAL', 'E-JOURNAL')",
+            "COALESCE(b.item_type, '') LIKE '%วารสาร%'",
+            "COALESCE(b.item_type, '') LIKE '%นิตยสาร%'",
+            "COALESCE(b.item_type, '') LIKE '%สิ่งพิมพ์ต่อเนื่อง%'",
+            "(b.raw_marc_json IS NOT NULL AND b.raw_marc_json <> '' AND JSON_VALID(b.raw_marc_json) AND LOWER(SUBSTRING(JSON_UNQUOTE(JSON_EXTRACT(b.raw_marc_json, '$.leader')), 8, 1)) = 's')",
+            "(b.raw_marc_json IS NOT NULL AND b.raw_marc_json LIKE '%\"022\"%')",
+        ];
+
+        if ($includeHoldingsSubquery) {
+            $parts[] = 'EXISTS (SELECT 1 FROM serial_holdings sh WHERE sh.biblio_id = b.id)';
+        }
+
+        return '(' . implode(' OR ', $parts) . ')';
+    }
+
+    /**
      * Fetch newest active books (excluding serials/journals) ordered by imported_at DESC, id DESC.
      *
      * @return list<array<string, mixed>>
@@ -44,6 +67,7 @@ final class EngagementRepository
     public function getNewArrivals(int $limit = 8): array
     {
         $safeLimit = max(1, min(50, $limit));
+        $predicateWithHoldings = $this->buildSerialPredicateSql(true);
         $sqlWithHoldings =
             'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
                     b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
@@ -54,13 +78,7 @@ final class EngagementRepository
              FROM biblios b
              LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
              WHERE b.is_active = 1
-               AND NOT (
-                   UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
-                   OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
-                   OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
-                   OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
-                   OR EXISTS (SELECT 1 FROM serial_holdings sh WHERE sh.biblio_id = b.id)
-               )
+               AND NOT ' . $predicateWithHoldings . '
              ORDER BY b.imported_at DESC, b.id DESC
              LIMIT :limit';
 
@@ -73,7 +91,7 @@ final class EngagementRepository
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             return $rows;
         } catch (Throwable) {
-            // Fallback when serial_holdings table has not yet been migrated
+            $predicateNoHoldings = $this->buildSerialPredicateSql(false);
             $stmt = $this->pdo->prepare(
                 'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
                         b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
@@ -84,12 +102,7 @@ final class EngagementRepository
                  FROM biblios b
                  LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
                  WHERE b.is_active = 1
-                   AND NOT (
-                       UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
-                       OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
-                       OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
-                       OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
-                   )
+                   AND NOT ' . $predicateNoHoldings . '
                  ORDER BY b.imported_at DESC, b.id DESC
                  LIMIT :limit'
             );
@@ -110,6 +123,7 @@ final class EngagementRepository
     public function getNewJournals(int $limit = 8): array
     {
         $safeLimit = max(1, min(50, $limit));
+        $predicateWithHoldings = $this->buildSerialPredicateSql(true);
         $sqlWithHoldings =
             'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
                     b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
@@ -121,13 +135,7 @@ final class EngagementRepository
              FROM biblios b
              LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
              WHERE b.is_active = 1
-               AND (
-                   UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
-                   OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
-                   OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
-                   OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
-                   OR EXISTS (SELECT 1 FROM serial_holdings sh WHERE sh.biblio_id = b.id)
-               )
+               AND ' . $predicateWithHoldings . '
              ORDER BY b.imported_at DESC, b.id DESC
              LIMIT :limit';
 
@@ -140,6 +148,7 @@ final class EngagementRepository
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             return $rows;
         } catch (Throwable) {
+            $predicateNoHoldings = $this->buildSerialPredicateSql(false);
             $stmt = $this->pdo->prepare(
                 'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
                         b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
@@ -150,12 +159,7 @@ final class EngagementRepository
                  FROM biblios b
                  LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
                  WHERE b.is_active = 1
-                   AND (
-                       UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
-                       OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
-                       OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
-                       OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
-                   )
+                   AND ' . $predicateNoHoldings . '
                  ORDER BY b.imported_at DESC, b.id DESC
                  LIMIT :limit'
             );
