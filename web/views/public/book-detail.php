@@ -2099,15 +2099,38 @@ $decodeList = static function (mixed $raw): array {
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
                     </div>
                     <div class="modal-body text-center">
-                        <div class="small text-body-secondary mb-2">สแกน QR Code ด้วยกล้องมือถือ เพื่อเปิดใบเลขเรียกหนังสือและแผนผังชั้นวาง</div>
+                        <!-- QR Mode Switcher -->
+                        <div class="btn-group btn-group-sm mb-3" role="group" aria-label="เลือกโหมด QR Code">
+                            <button type="button" id="opacQrModeUrlBtn" class="btn btn-outline-primary">
+                                <i class="bi bi-globe me-1"></i>ลิงก์เว็บ (Web Slip)
+                            </button>
+                            <button type="button" id="opacQrModeTextBtn" class="btn btn-outline-primary">
+                                <i class="bi bi-card-text me-1"></i>ข้อความออฟไลน์ (Offline)
+                            </button>
+                        </div>
+
+                        <div id="opacQrModeHint" class="small text-body-secondary mb-2">
+                            สแกน QR Code ด้วยกล้องมือถือ เพื่อเปิดใบเลขเรียกหนังสือและแผนผังชั้นวาง
+                        </div>
+
+                        <div id="opacQrLocalhostWarn" class="alert alert-warning py-2 px-3 small text-start d-none mb-3">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                            <strong>ตรวจพบว่าเปิดผ่าน <code>localhost</code>:</strong> มือถือไม่สามารถเปิดลิงก์ <code>localhost</code> ของเครื่องคอมพิวเตอร์ได้ ระบบจึงสลับเป็นโหมด <strong>ข้อความออฟไลน์</strong> ให้โดยอัตโนมัติ (หากต้องการสแกนเปิดหน้าเว็บ ให้เปิดระบบผ่าน IP วงแลน หรือโดเมนจริง)
+                        </div>
+
                         <div
                             id="opacQrCodeBox"
-                            class="d-inline-flex align-items-center justify-content-center p-3 bg-white rounded-3 border shadow-sm mb-3"
+                            class="d-inline-flex align-items-center justify-content-center p-3 bg-white rounded-3 border shadow-sm mb-2"
                             style="min-width: 196px; min-height: 196px;"
                             data-slip-path="<?= $e($base . '/books/' . $bookId . '/slip') ?>"
+                            data-book-call-no="<?= $e(!empty($book['call_number']) ? (string) $book['call_number'] : 'ไม่ระบุ') ?>"
+                            data-book-title="<?= $e((string) ($book['title'] ?? '')) ?>"
+                            data-book-author="<?= $e((string) ($book['author'] ?? '')) ?>"
                         >
                             <div class="spinner-border text-primary" role="status" aria-hidden="true"></div>
                         </div>
+
+                        <div id="opacQrPayloadPreview" class="small text-body-secondary text-break mb-3" style="font-size: 0.72rem;"></div>
 
                         <div class="p-3 rounded-3 mb-3 text-start" style="background: var(--opac-surface-subtle); border: 1px solid var(--opac-border);">
                             <div class="small text-body-secondary">เลขเรียกหนังสือ (Call Number)</div>
@@ -2138,18 +2161,70 @@ $decodeList = static function (mixed $raw): array {
                 var modalEl = document.getElementById('opacQrSlipModal');
                 var qrBox = document.getElementById('opacQrCodeBox');
                 var copyLinkBtn = document.getElementById('opacQrCopyLinkBtn');
+                var modeUrlBtn = document.getElementById('opacQrModeUrlBtn');
+                var modeTextBtn = document.getElementById('opacQrModeTextBtn');
+                var modeHint = document.getElementById('opacQrModeHint');
+                var localhostWarn = document.getElementById('opacQrLocalhostWarn');
+                var payloadPreview = document.getElementById('opacQrPayloadPreview');
                 if (!modalEl || !qrBox) return;
 
                 var slipPath = qrBox.getAttribute('data-slip-path') || '';
-                var slipUrl = window.location.origin + slipPath;
-                var rendered = false;
+                var callNo = qrBox.getAttribute('data-book-call-no') || '';
+                var bookTitle = qrBox.getAttribute('data-book-title') || '';
+                var bookAuthor = qrBox.getAttribute('data-book-author') || '';
+
+                var host = (window.location.hostname || '').toLowerCase();
+                var isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || !window.location.origin || window.location.origin === 'null';
+                var slipUrl = (!isLocalhost ? window.location.origin : (window.location.protocol + '//' + window.location.host)) + slipPath;
+                var offlineText =
+                    'Call No: ' + callNo + '\n' +
+                    'Title: ' + bookTitle.slice(0, 120) +
+                    (bookAuthor ? ('\nAuthor: ' + bookAuthor.slice(0, 80)) : '');
+
+                var activeMode = isLocalhost ? 'text' : 'url';
+
+                function enableUtf8Qr() {
+                    if (typeof window.qrcode !== 'function') return;
+                    if (window.qrcode.stringToBytesFuncs && typeof window.qrcode.stringToBytesFuncs['UTF-8'] === 'function') {
+                        window.qrcode.stringToBytes = window.qrcode.stringToBytesFuncs['UTF-8'];
+                    } else if (typeof window.TextEncoder === 'function') {
+                        window.qrcode.stringToBytes = function (s) {
+                            return Array.from(new window.TextEncoder().encode(s));
+                        };
+                    }
+                }
+
+                function updateModeButtons() {
+                    if (modeUrlBtn) {
+                        modeUrlBtn.classList.toggle('btn-primary', activeMode === 'url');
+                        modeUrlBtn.classList.toggle('btn-outline-primary', activeMode !== 'url');
+                    }
+                    if (modeTextBtn) {
+                        modeTextBtn.classList.toggle('btn-primary', activeMode === 'text');
+                        modeTextBtn.classList.toggle('btn-outline-primary', activeMode !== 'text');
+                    }
+                    if (localhostWarn) {
+                        localhostWarn.classList.toggle('d-none', !isLocalhost);
+                    }
+                    if (modeHint) {
+                        modeHint.textContent = activeMode === 'text'
+                            ? 'สแกน QR Code ด้วยกล้องมือถือ เพื่อดูเลขเรียกหนังสือและชื่อเรื่องแบบออฟไลน์ทันที (ไม่ต้องต่อเน็ต/เซิร์ฟเวอร์)'
+                            : 'สแกน QR Code ด้วยกล้องมือถือ เพื่อเปิดหน้าใบเลขเรียกหนังสือและแผนผังชั้นวาง';
+                    }
+                }
 
                 function renderQr() {
-                    if (rendered) return;
+                    updateModeButtons();
+                    var payload = activeMode === 'text' ? offlineText : slipUrl;
+                    if (payloadPreview) {
+                        payloadPreview.textContent = activeMode === 'url' ? payload : 'โหมดข้อความออฟไลน์ (พร้อมสแกนได้ทุกมือถือ)';
+                    }
+
                     if (typeof window.qrcode === 'function') {
                         try {
+                            enableUtf8Qr();
                             var qr = window.qrcode(0, 'M');
-                            qr.addData(slipUrl);
+                            qr.addData(payload, 'Byte');
                             qr.make();
                             qrBox.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
                             var svg = qrBox.querySelector('svg');
@@ -2158,7 +2233,6 @@ $decodeList = static function (mixed $raw): array {
                                 svg.style.height = '184px';
                                 svg.setAttribute('aria-label', 'QR Code Call Number Slip');
                             }
-                            rendered = true;
                             return;
                         } catch (_) {}
                     }
@@ -2168,6 +2242,19 @@ $decodeList = static function (mixed $raw): array {
                         '<i class="bi bi-wifi-off fs-3 d-block mb-1"></i>' +
                         'ไม่สามารถโหลดตัวสร้าง QR Code ได้<br>ใช้ปุ่มคัดลอกลิงก์หรือพิมพ์ใบสลิปด้านล่างแทน' +
                         '</div>';
+                }
+
+                if (modeUrlBtn) {
+                    modeUrlBtn.addEventListener('click', function () {
+                        activeMode = 'url';
+                        renderQr();
+                    });
+                }
+                if (modeTextBtn) {
+                    modeTextBtn.addEventListener('click', function () {
+                        activeMode = 'text';
+                        renderQr();
+                    });
                 }
 
                 modalEl.addEventListener('shown.bs.modal', renderQr);
