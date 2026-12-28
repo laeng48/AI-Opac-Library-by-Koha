@@ -37,6 +37,10 @@ final class KohaItemShelfMapTest extends TestCase
             }
         };
 
+        // 0. Default constructor (deriving OPAC URL from BookCoverService::deriveOpacBaseUrl) must not fail
+        $defaultInstance = new KohaItemImageService();
+        $this->assertFalse($defaultInstance->getItemImage(0)['found']);
+
         // 1. SSRF / unsafe URI rejection
         $this->assertNull($service->sanitizeItemImageUri('javascript:alert(1)'));
         $this->assertNull($service->sanitizeItemImageUri('http://127.0.0.1/map.png'));

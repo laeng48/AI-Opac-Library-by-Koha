@@ -214,7 +214,7 @@ final class BookCoverService
         }
     }
 
-    private static function deriveOpacBaseUrl(string $ilsBaseUrl): string
+    public static function deriveOpacBaseUrl(string $ilsBaseUrl): string
     {
         $trimmed = trim($ilsBaseUrl);
         if ($trimmed === '') {
