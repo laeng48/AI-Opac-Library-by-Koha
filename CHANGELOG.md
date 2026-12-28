@@ -12,6 +12,9 @@ All notable changes to **AI-Powered Library Discovery & Recommendation System (N
   - Added mobile-friendly & printable Call Number Slip view (`GET /books/{id}/slip`) displaying large Call Number with 1-tap copy, live shelf location, and real-time Koha availability.
   - Added **QR Call Number Slip Modal** on Book Detail pages (`/books/{id}`) generating scannable SVG QR codes linking directly to `/books/{id}/slip` with print and link-copy actions.
   - Added distraction-free **Library Kiosk Mode** (`GET /kiosk` & `?kiosk=1`) with touch-friendly search UI, top status bar, configurable inactivity auto-reset countdown (warning modal at 15s), automatic cart clear & session logout on timeout.
+- **Smart Typo & Thai-English Keyboard Layout Fixer**:
+  - Added `App\Support\SmartQueryHelper` with bidirectional Thai Kedmanee ↔ US QWERTY wrong-layout detection, academic Thai-English transliteration dictionary, and UTF-8 Levenshtein fuzzy "Did You Mean?" suggestions.
+  - Integrated automatic layout/transliteration recovery into `GET /api/v1/search` (with `?exact=1` override) and `GET /api/v1/search/suggest`, plus an interactive correction & "Did You Mean?" banner on Search Results.
 
 ## [1.1.0] - 2026-12-25
 

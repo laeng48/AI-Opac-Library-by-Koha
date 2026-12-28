@@ -8,6 +8,7 @@ use App\Core\Response;
 use App\Repositories\BiblioRepository;
 use App\Services\AiClientService;
 use App\Support\MarcLinkExtractor;
+use App\Support\SmartQueryHelper;
 
 final class SearchController
 {
@@ -91,6 +92,7 @@ final class SearchController
         ];
 
         $isAdvancedSearch = ($advField !== 'all' && $q !== '') || $advQ2 !== '';
+        $exactMode = isset($query['exact']) && in_array(strtolower((string) $query['exact']), ['1', 'true', 'yes'], true);
 
         // 1. Fetch MySQL FULLTEXT / Advanced / faceted keyword candidates
         $useHybridPath = $q !== '' && !$isAdvancedSearch;
@@ -98,8 +100,81 @@ final class SearchController
         $candidatePage = $useHybridPath ? 1 : $page;
         $mysqlResult = $this->biblioRepository->searchFulltext($q, $filters, $candidatePage, $candidateLimit);
 
+        // Smart Typo & Wrong Keyboard Layout Detection (Thai <-> English)
+        $queryCorrection = null;
+        $didYouMean = [];
+        $effectiveQuery = $q;
+
+        if ($useHybridPath && !$exactMode && $mysqlResult['total'] === 0) {
+            $layoutFix = SmartQueryHelper::detectWrongKeyboardLayout($q);
+            if ($layoutFix !== null) {
+                $converted = $layoutFix['converted'];
+                $retryResult = $this->biblioRepository->searchFulltext($converted, $filters, $candidatePage, $candidateLimit);
+                if ($retryResult['total'] > 0) {
+                    $mysqlResult = $retryResult;
+                    $effectiveQuery = $converted;
+                    $queryCorrection = [
+                        'type' => 'keyboard_layout',
+                        'direction' => $layoutFix['direction'],
+                        'original_query' => $q,
+                        'corrected_query' => $converted,
+                        'auto_applied' => true,
+                        'reason' => $layoutFix['direction'] === 'th_to_en'
+                            ? 'ตรวจพบการพิมพ์ภาษาอังกฤษโดยลืมเปลี่ยนแป้นพิมพ์ไทย'
+                            : 'ตรวจพบการพิมพ์ภาษาไทยโดยลืมเปลี่ยนแป้นพิมพ์อังกฤษ',
+                    ];
+                } else {
+                    $didYouMean[] = $converted;
+                }
+            }
+
+            if ($queryCorrection === null) {
+                $translit = SmartQueryHelper::findTransliteration($q);
+                if ($translit !== null) {
+                    $translitResult = $this->biblioRepository->searchFulltext($translit, $filters, $candidatePage, $candidateLimit);
+                    if ($translitResult['total'] > 0) {
+                        $mysqlResult = $translitResult;
+                        $effectiveQuery = $translit;
+                        $queryCorrection = [
+                            'type' => 'transliteration',
+                            'original_query' => $q,
+                            'corrected_query' => $translit,
+                            'auto_applied' => true,
+                            'reason' => 'จับคู่คำทับศัพท์ไทย-อังกฤษอัตโนมัติ',
+                        ];
+                    } elseif (!in_array($translit, $didYouMean, true)) {
+                        $didYouMean[] = $translit;
+                    }
+                }
+            }
+
+            // Fuzzy Levenshtein "Did You Mean?" from catalog titles/authors/subjects when still zero results
+            if ($queryCorrection === null && $mysqlResult['total'] === 0) {
+                $prefix = mb_substr($q, 0, min(3, mb_strlen($q, 'UTF-8')), 'UTF-8');
+                if ($prefix !== '') {
+                    $candidateRows = $this->biblioRepository->suggest($prefix, 15);
+                    $pool = [];
+                    foreach ($candidateRows as $cRow) {
+                        foreach ([(string) ($cRow['title'] ?? ''), (string) ($cRow['author'] ?? '')] as $fieldVal) {
+                            $words = preg_split('/[\s,:;()\/\-]+/u', trim($fieldVal)) ?: [];
+                            foreach ($words as $w) {
+                                if (mb_strlen($w, 'UTF-8') >= 3) {
+                                    $pool[] = $w;
+                                }
+                            }
+                        }
+                    }
+                    foreach (SmartQueryHelper::findFuzzySuggestions($q, $pool, 3) as $fuzzyTerm) {
+                        if (!in_array($fuzzyTerm, $didYouMean, true)) {
+                            $didYouMean[] = $fuzzyTerm;
+                        }
+                    }
+                }
+            }
+        }
+
         $searchMode = 'keyword_fallback';
-        $normalizedQuery = $q !== '' ? $q : ($advQ2 !== '' ? $advQ2 : null);
+        $normalizedQuery = $effectiveQuery !== '' ? $effectiveQuery : ($advQ2 !== '' ? $advQ2 : null);
         $fallbackReason = null;
         $items = [];
         $total = $mysqlResult['total'];
@@ -118,7 +193,7 @@ final class SearchController
             $userId = is_array($request['user'] ?? null) ? (int) $request['user']['id'] : null;
             $candidateWindow = min(200, max(100, $page * $limit));
             $aiRes = $this->aiClientService->hybridSearch([
-                'query' => $q,
+                'query' => $effectiveQuery,
                 'user_id' => $userId,
                 'keyword_candidates' => $keywordCandidates,
                 'filters' => $filters,
@@ -191,7 +266,7 @@ final class SearchController
 
             // Attach calibrated Match Score (0-100%) + explainable match reasons for every candidate
             foreach ($items as $idx => $item) {
-                $items[$idx] = array_merge($item, $this->computeMatchMetrics($item, $q, (string) $normalizedQuery, $searchMode));
+                $items[$idx] = array_merge($item, $this->computeMatchMetrics($item, $effectiveQuery, (string) $normalizedQuery, $searchMode));
             }
 
             // Sort according to requested sort parameter
@@ -251,7 +326,10 @@ final class SearchController
 
         return Response::success([
             'query' => $q,
+            'effective_query' => $effectiveQuery,
             'normalized_query' => $normalizedQuery,
+            'query_correction' => $queryCorrection,
+            'did_you_mean' => $didYouMean,
             'search_mode' => $searchMode,
             'search_log_id' => $searchLogId,
             'items' => $items,
@@ -285,6 +363,19 @@ final class SearchController
         }
 
         $rows = $this->biblioRepository->suggest($q, $limit);
+        $correctedQuery = null;
+        if ($rows === []) {
+            $layoutFix = SmartQueryHelper::detectWrongKeyboardLayout($q);
+            $alt = $layoutFix !== null ? $layoutFix['converted'] : SmartQueryHelper::findTransliteration($q);
+            if ($alt !== null) {
+                $altRows = $this->biblioRepository->suggest($alt, $limit);
+                if ($altRows !== []) {
+                    $rows = $altRows;
+                    $correctedQuery = $alt;
+                }
+            }
+        }
+
         $suggestions = array_map(static fn (array $row): array => [
             'id' => (int) $row['id'],
             'title' => (string) $row['title'],
@@ -296,6 +387,7 @@ final class SearchController
 
         return Response::success([
             'query' => $q,
+            'corrected_query' => $correctedQuery,
             'suggestions' => $suggestions,
         ]);
     }

@@ -462,6 +462,9 @@
                 location: state.location,
                 sort: state.sort,
             };
+            if (state.exact) {
+                searchParams.exact = 1;
+            }
             if (state.adv_field && state.adv_field !== 'all') {
                 searchParams.adv_field = state.adv_field;
             }
@@ -549,6 +552,60 @@
 
         if (!resultsEl) return;
         resultsEl.innerHTML = '';
+
+        // Smart Typo / Wrong Keyboard Layout Correction & "Did You Mean?" Banner
+        const correction = data.query_correction && typeof data.query_correction === 'object' ? data.query_correction : null;
+        const didYouMean = Array.isArray(data.did_you_mean) ? data.did_you_mean.filter(Boolean) : [];
+
+        if (correction && correction.corrected_query) {
+            const corrBanner = document.createElement('div');
+            corrBanner.className = 'alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3';
+            corrBanner.setAttribute('role', 'status');
+            const origQ = String(correction.original_query || state.q || '');
+            const fixedQ = String(correction.corrected_query || '');
+            const reason = String(correction.reason || 'ปรับคำค้นหาอัตโนมัติ');
+            corrBanner.innerHTML =
+                '<div class="small">' +
+                '<i class="bi bi-magic text-primary me-1"></i>' +
+                'แสดงผลลัพธ์สำหรับ <strong>' + api.escapeHtml(fixedQ) + '</strong> ' +
+                '<span class="text-body-secondary">(' + api.escapeHtml(reason) + ')</span>' +
+                '</div>' +
+                '<button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" data-exact-query="' + api.escapeHtml(origQ) + '">' +
+                'ค้นหาคำเดิม "' + api.escapeHtml(origQ) + '" แทน' +
+                '</button>';
+            const exactBtn = corrBanner.querySelector('[data-exact-query]');
+            if (exactBtn) {
+                exactBtn.addEventListener('click', function () {
+                    const nextState = Object.assign({}, state, { q: origQ, exact: true, page: 1 });
+                    executeSearch(nextState, true);
+                });
+            }
+            resultsEl.appendChild(corrBanner);
+        } else if (didYouMean.length > 0) {
+            const dymBanner = document.createElement('div');
+            dymBanner.className = 'alert alert-light border d-flex flex-wrap align-items-center gap-2 mb-3';
+            dymBanner.setAttribute('role', 'status');
+            let pillsHtml = '<span class="small fw-semibold"><i class="bi bi-lightbulb text-warning me-1"></i>หรือคุณหมายถึง:</span>';
+            didYouMean.forEach(function (term) {
+                pillsHtml +=
+                    '<button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" data-dym-term="' +
+                    api.escapeHtml(String(term)) +
+                    '">' +
+                    api.escapeHtml(String(term)) +
+                    '</button>';
+            });
+            dymBanner.innerHTML = pillsHtml;
+            dymBanner.querySelectorAll('[data-dym-term]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const term = btn.getAttribute('data-dym-term') || '';
+                    if (!term) return;
+                    const qInput = document.getElementById('opacSearchInput');
+                    if (qInput) qInput.value = term;
+                    executeSearch(Object.assign({}, state, { q: term, exact: false, page: 1 }), true);
+                });
+            });
+            resultsEl.appendChild(dymBanner);
+        }
 
         if (items.length === 0) {
             const emptyCard = document.createElement('div');

@@ -117,6 +117,7 @@ $testClasses = [
     \Tests\Phase8SystemUpdaterTest::class,
     \Tests\CoinsMetadataTest::class,
     \Tests\QrSlipAndKioskTest::class,
+    \Tests\SmartQueryHelperTest::class,
 ];
 
 $totalTests = 0;
