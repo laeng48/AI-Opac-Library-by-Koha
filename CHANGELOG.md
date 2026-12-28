@@ -8,6 +8,10 @@ All notable changes to **AI-Powered Library Discovery & Recommendation System (N
 - **Zotero / Mendeley 1-Click Citation Detection (COinS + Bibliographic Meta Tags)**:
   - Added `App\Support\CoinsMetadata` generating OpenURL 1.0 COinS (`<span class="Z3988">`), Highwire Press (`citation_*`), and Dublin Core (`DC.*`) `<meta>` tags for Books, Serials/Journals, and Theses.
   - Embedded `<meta>` tags and COinS spans on Book Detail pages (`/books/{id}`), plus dynamic COinS injection with `ZoteroItemUpdated` event dispatch on Search Results (`/search`) and Shared Reading Lists (`/lists/{token}`).
+- **QR Call Number Slip & Library Kiosk Mode**:
+  - Added mobile-friendly & printable Call Number Slip view (`GET /books/{id}/slip`) displaying large Call Number with 1-tap copy, live shelf location, and real-time Koha availability.
+  - Added **QR Call Number Slip Modal** on Book Detail pages (`/books/{id}`) generating scannable SVG QR codes linking directly to `/books/{id}/slip` with print and link-copy actions.
+  - Added distraction-free **Library Kiosk Mode** (`GET /kiosk` & `?kiosk=1`) with touch-friendly search UI, top status bar, configurable inactivity auto-reset countdown (warning modal at 15s), automatic cart clear & session logout on timeout.
 
 ## [1.1.0] - 2026-12-25
 

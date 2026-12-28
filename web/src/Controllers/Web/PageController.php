@@ -198,6 +198,85 @@ final class PageController
     }
 
     /**
+     * GET /books/{id}/slip
+     * Mobile-friendly & printable Call Number Slip (target of QR Code).
+     *
+     * @param array<string, mixed> $request
+     */
+    public function bookSlip(array $request): Response
+    {
+        /** @var array<string, mixed> $params */
+        $params = is_array($request['params'] ?? null) ? $request['params'] : [];
+        $rawId = $params['id'] ?? $request['id'] ?? null;
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $book = null;
+        $statusCode = 404;
+
+        if ($rawId !== null && ctype_digit((string) $rawId)) {
+            $bookId = (int) $rawId;
+            if ($bookId > 0) {
+                $book = $this->biblioRepository->findById($bookId);
+                if (is_array($book)) {
+                    $statusCode = 200;
+                }
+            }
+        }
+
+        $pageTitle = is_array($book) && !empty($book['title'])
+            ? ('ใบเลขเรียกหนังสือ: ' . (string) $book['title'])
+            : 'ไม่พบรายการหนังสือ';
+
+        $html = $this->renderPage('public/book-slip', [
+            'title' => $pageTitle,
+            'activeNav' => 'book',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'book' => $book,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, $statusCode);
+    }
+
+    /**
+     * GET /kiosk
+     * Dedicated distraction-free Library Kiosk Mode landing page.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function kiosk(array $request): Response
+    {
+        /** @var array<string, mixed> $query */
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $timeoutSec = 120;
+        if (isset($query['timeout']) && ctype_digit((string) $query['timeout'])) {
+            $timeoutSec = max(30, min(600, (int) $query['timeout']));
+        }
+
+        $totalCatalogCount = 0;
+        try {
+            $totalCatalogCount = $this->biblioRepository->countActive();
+        } catch (\Throwable) {
+            $totalCatalogCount = 0;
+        }
+
+        $html = $this->renderPage('public/kiosk', [
+            'title' => 'โหมดเครื่องสืบค้นห้องสมุด (Kiosk Mode)',
+            'activeNav' => 'kiosk',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'totalCatalogCount' => $totalCatalogCount,
+            'kioskTimeoutSeconds' => $timeoutSec,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
      * GET /login
      *
      * @param array<string, mixed> $request

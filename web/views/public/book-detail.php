@@ -191,6 +191,15 @@ $decodeList = static function (mixed $raw): array {
                                 </button>
                                 <button
                                     type="button"
+                                    id="opacOpenQrSlipModalBtn"
+                                    class="btn btn-outline-primary btn-sm rounded-pill px-3 opac-kiosk-prominent-btn"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#opacQrSlipModal"
+                                >
+                                    <i class="bi bi-qr-code me-1"></i>ส่งเลขเรียกเข้ามือถือ (QR Slip)
+                                </button>
+                                <button
+                                    type="button"
                                     id="opacBookAskAiBtn"
                                     class="btn btn-outline-secondary btn-sm rounded-pill px-3"
                                     data-book-title="<?= $e($book['title'] ?? '') ?>"
@@ -2076,6 +2085,104 @@ $decodeList = static function (mixed $raw): array {
 
                 bindMarcCopyButton('opacCopyPlainMarcBtn');
                 bindMarcCopyButton('opacCopyRawJsonBtn');
+            });
+        </script>
+
+        <!-- QR Call Number Slip Modal -->
+        <div class="modal fade" id="opacQrSlipModal" tabindex="-1" aria-labelledby="opacQrSlipModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" id="opacQrSlipModalLabel">
+                            <i class="bi bi-qr-code text-primary me-2"></i>ส่งเลขเรียกหนังสือเข้ามือถือ (QR Slip)
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <div class="small text-body-secondary mb-2">สแกน QR Code ด้วยกล้องมือถือ เพื่อเปิดใบเลขเรียกหนังสือและแผนผังชั้นวาง</div>
+                        <div
+                            id="opacQrCodeBox"
+                            class="d-inline-flex align-items-center justify-content-center p-3 bg-white rounded-3 border shadow-sm mb-3"
+                            style="min-width: 196px; min-height: 196px;"
+                            data-slip-path="<?= $e($base . '/books/' . $bookId . '/slip') ?>"
+                        >
+                            <div class="spinner-border text-primary" role="status" aria-hidden="true"></div>
+                        </div>
+
+                        <div class="p-3 rounded-3 mb-3 text-start" style="background: var(--opac-surface-subtle); border: 1px solid var(--opac-border);">
+                            <div class="small text-body-secondary">เลขเรียกหนังสือ (Call Number)</div>
+                            <div class="h4 fw-bold font-monospace text-primary mb-1"><?= $e(!empty($book['call_number']) ? $book['call_number'] : 'ไม่ระบุ') ?></div>
+                            <div class="fw-semibold small"><?= $e($book['title'] ?? '') ?></div>
+                            <?php if (!empty($book['author'])): ?>
+                                <div class="small text-body-secondary"><?= $e($book['author']) ?></div>
+                            <?php endif; ?>
+                        </div>
+
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <a href="<?= $e($base . '/books/' . $bookId . '/slip') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm rounded-pill px-3">
+                                <i class="bi bi-printer me-1"></i>เปิด / พิมพ์ใบสลิป
+                            </a>
+                            <button type="button" id="opacQrCopyLinkBtn" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                                <i class="bi bi-link-45deg me-1"></i>คัดลอกลิงก์สลิป
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                'use strict';
+                var modalEl = document.getElementById('opacQrSlipModal');
+                var qrBox = document.getElementById('opacQrCodeBox');
+                var copyLinkBtn = document.getElementById('opacQrCopyLinkBtn');
+                if (!modalEl || !qrBox) return;
+
+                var slipPath = qrBox.getAttribute('data-slip-path') || '';
+                var slipUrl = window.location.origin + slipPath;
+                var rendered = false;
+
+                function renderQr() {
+                    if (rendered) return;
+                    if (typeof window.qrcode === 'function') {
+                        try {
+                            var qr = window.qrcode(0, 'M');
+                            qr.addData(slipUrl);
+                            qr.make();
+                            qrBox.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+                            var svg = qrBox.querySelector('svg');
+                            if (svg) {
+                                svg.style.width = '184px';
+                                svg.style.height = '184px';
+                                svg.setAttribute('aria-label', 'QR Code Call Number Slip');
+                            }
+                            rendered = true;
+                            return;
+                        } catch (_) {}
+                    }
+                    // Graceful offline fallback
+                    qrBox.innerHTML =
+                        '<div class="small text-body-secondary p-2">' +
+                        '<i class="bi bi-wifi-off fs-3 d-block mb-1"></i>' +
+                        'ไม่สามารถโหลดตัวสร้าง QR Code ได้<br>ใช้ปุ่มคัดลอกลิงก์หรือพิมพ์ใบสลิปด้านล่างแทน' +
+                        '</div>';
+                }
+
+                modalEl.addEventListener('shown.bs.modal', renderQr);
+
+                if (copyLinkBtn) {
+                    copyLinkBtn.addEventListener('click', function () {
+                        if (window.OpacAcademic && typeof window.OpacAcademic.copyText === 'function') {
+                            window.OpacAcademic.copyText(slipUrl, 'คัดลอกลิงก์ใบเลขเรียกหนังสือแล้ว');
+                        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(slipUrl).then(function () {
+                                if (window.OpacApi) window.OpacApi.toast('คัดลอกลิงก์ใบเลขเรียกหนังสือแล้ว', 'success');
+                            }).catch(function () {});
+                        }
+                    });
+                }
             });
         </script>
     <?php endif; ?>

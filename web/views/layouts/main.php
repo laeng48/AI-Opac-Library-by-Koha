@@ -103,6 +103,45 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     <link href="<?= $e(isset($assetUrl) ? $assetUrl('/assets/css/app.css') : ($base . '/assets/css/app.css')) ?>" rel="stylesheet">
 </head>
 <body>
+    <!-- Kiosk Mode Top Status Bar (shown automatically in Kiosk Mode) -->
+    <div id="opacKioskBar" class="opac-kiosk-bar d-none d-print-none" role="region" aria-label="Library Kiosk Mode">
+        <div class="container-xl d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge text-bg-warning text-dark fw-bold"><i class="bi bi-display me-1"></i>KIOSK MODE</span>
+                <span class="small fw-medium d-none d-sm-inline">โหมดเครื่องสืบค้นประจำห้องสมุด</span>
+                <a href="<?= $e($base . '/kiosk') ?>" class="btn btn-light btn-sm rounded-pill px-3 fw-semibold">
+                    <i class="bi bi-house-door me-1"></i>ค้นหาใหม่
+                </a>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="small opacity-75">รีเซ็ตอัตโนมัติใน <strong id="opacKioskTimer" class="font-monospace">2:00</strong></span>
+                <button type="button" id="opacKioskResetNowBtn" class="btn btn-outline-light btn-sm rounded-pill px-2">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>รีเซ็ต
+                </button>
+                <button type="button" id="opacKioskExitBtn" class="btn btn-outline-light btn-sm rounded-pill px-2" title="ออกจากโหมด Kiosk">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kiosk Inactivity Warning Modal -->
+    <div class="modal fade" id="opacKioskWarnModal" data-bs-backdrop="static" tabindex="-1" aria-labelledby="opacKioskWarnModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content text-center">
+                <div class="modal-body p-4">
+                    <i class="bi bi-hourglass-split display-4 text-warning d-block mb-2"></i>
+                    <h5 class="fw-bold mb-2" id="opacKioskWarnModalLabel">คุณยังใช้งานอยู่หรือไม่?</h5>
+                    <p class="text-body-secondary mb-3">
+                        ระบบจะล้างข้อมูลและกลับสู่หน้าแรกเครื่องสืบค้นอัตโนมัติใน <strong id="opacKioskWarnSeconds" class="fs-5 text-danger">15</strong> วินาที
+                    </p>
+                    <button type="button" id="opacKioskStayBtn" class="btn btn-primary btn-lg rounded-pill px-5 fw-bold">
+                        <i class="bi bi-hand-index-thumb me-1"></i>แตะเพื่อใช้งานต่อ
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 <?php
     $isHomeActive = $active === 'home';
     $isCourseReservesActive = $active === 'course_reserves' || $active === 'course-reserves';
@@ -160,6 +199,15 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                                     <span class="opac-dropdown-text">
                                         <span class="opac-dropdown-title"><?= $e($tr('nav.serials', 'วารสารห้องสมุด', 'Library Serials')) ?></span>
                                         <span class="opac-dropdown-sub"><?= $e($tr('nav.serials_desc', 'วารสารวิชาการและฉบับล่าสุดในห้องสมุด', 'Academic journals & latest issues')) ?></span>
+                                    </span>
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item opac-dropdown-item <?= $active === 'kiosk' ? 'active' : '' ?>" href="<?= $e($base . '/kiosk') ?>">
+                                    <span class="opac-dropdown-icon"><i class="bi bi-display"></i></span>
+                                    <span class="opac-dropdown-text">
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.kiosk', 'โหมดเครื่องสืบค้น (Kiosk)', 'Library Kiosk Mode')) ?></span>
+                                        <span class="opac-dropdown-sub"><?= $e($tr('nav.kiosk_desc', 'หน้าจอสำหรับเครื่องสืบค้นในห้องสมุดพร้อมรีเซ็ตอัตโนมัติ', 'Touch-friendly in-library terminal with auto-reset')) ?></span>
                                     </span>
                                 </a>
                             </li>
@@ -883,6 +931,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
         })();
     </script>
 
+    <script src="<?= $e(isset($assetUrl) ? $assetUrl('/assets/js/kiosk.js') : ($base . '/assets/js/kiosk.js')) ?>"></script>
     <?php foreach ($scripts as $scriptPath): ?>
         <script src="<?= $e(isset($assetUrl) ? $assetUrl($scriptPath) : ($base . $scriptPath)) ?>"></script>
     <?php endforeach; ?>
