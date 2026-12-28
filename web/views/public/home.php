@@ -175,14 +175,14 @@ $catalogCount = (int) ($totalCatalogCount ?? 0);
         <div id="opacDiscoveryNewsList" class="row g-3"></div>
     </div>
 
-    <!-- 2. New Arrivals Auto-Scrolling Showcase -->
+    <!-- 2. New Books Auto-Scrolling Showcase -->
     <div id="opacDiscoveryNewArrivalsWrap" class="opac-card p-3 p-md-4 mb-4 d-none">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
             <div>
                 <h2 class="h5 fw-bold mb-0">
-                    <i class="bi bi-sparkles text-success me-2"></i><?= $e($tr('discovery.new_arrivals', 'หนังสือมาใหม่ (New Arrivals)', 'New Arrivals')) ?>
+                    <i class="bi bi-book-fill text-success me-2"></i><?= $e($tr('discovery.new_arrivals', 'หนังสือมาใหม่ (New Books)', 'New Books')) ?>
                 </h2>
-                <p class="small text-body-secondary mb-0 mt-1"><?= $e($activeLocale === 'en' ? 'Latest additions to the library catalog' : 'ทรัพยากรสารสนเทศที่เพิ่งนำเข้าสู่ห้องสมุดล่าสุด') ?></p>
+                <p class="small text-body-secondary mb-0 mt-1"><?= $e($activeLocale === 'en' ? 'Latest books added to the library catalog' : 'หนังสือที่เพิ่งนำเข้าสู่ห้องสมุดล่าสุด') ?></p>
             </div>
             <div class="d-flex align-items-center gap-2">
                 <a href="<?= $e($base . '/search?sort=newest') ?>" class="btn btn-link btn-sm text-decoration-none fw-semibold px-2">
@@ -199,6 +199,32 @@ $catalogCount = (int) ($totalCatalogCount ?? 0);
             </div>
         </div>
         <div id="opacDiscoveryNewArrivalsStrip" class="opac-shelf-strip opac-carousel-strip" data-autoscroll="1" data-autoscroll-speed="0.45"></div>
+    </div>
+
+    <!-- 3. New Journals / Serials Auto-Scrolling Showcase -->
+    <div id="opacDiscoveryNewJournalsWrap" class="opac-card p-3 p-md-4 mb-4 d-none">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h2 class="h5 fw-bold mb-0">
+                    <i class="bi bi-journals text-info me-2"></i><?= $e($tr('discovery.new_journals', 'วารสารมาใหม่ (New Journals & Serials)', 'New Journals & Serials')) ?>
+                </h2>
+                <p class="small text-body-secondary mb-0 mt-1"><?= $e($activeLocale === 'en' ? 'Latest academic journals, magazines, and serial issues' : 'วารสารวิชาการ นิตยสาร และสิ่งพิมพ์ต่อเนื่องฉบับใหม่ล่าสุด') ?></p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <a href="<?= $e($base . '/serials') ?>" class="btn btn-link btn-sm text-decoration-none fw-semibold px-2">
+                    <?= $e($activeLocale === 'en' ? 'All journals' : 'ดูวารสารทั้งหมด') ?> <i class="bi bi-arrow-right ms-1"></i>
+                </a>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Scroll new journals">
+                    <button type="button" class="btn btn-outline-secondary" data-hub-scroll-target="opacDiscoveryNewJournalsStrip" data-hub-scroll-dir="-1" aria-label="Scroll left">
+                        <i class="bi bi-chevron-left"></i>
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" data-hub-scroll-target="opacDiscoveryNewJournalsStrip" data-hub-scroll-dir="1" aria-label="Scroll right">
+                        <i class="bi bi-chevron-right"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div id="opacDiscoveryNewJournalsStrip" class="opac-shelf-strip opac-carousel-strip" data-autoscroll="1" data-autoscroll-speed="0.42"></div>
     </div>
 
     <!-- 3. Popular Books Auto-Scrolling Showcase -->

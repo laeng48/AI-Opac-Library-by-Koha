@@ -280,7 +280,12 @@
             const d = (res && res.data) || {};
             const hasNews = renderNews(d.news || []);
             const hasNew = renderBookStrip('opacDiscoveryNewArrivalsWrap', 'opacDiscoveryNewArrivalsStrip', d.new_arrivals || [], function (b, locale) {
-                return '<span class="badge text-bg-success align-self-start mb-1" style="font-size:0.62rem;">' + (locale === 'en' ? 'New' : 'ใหม่') + '</span>';
+                return '<span class="badge text-bg-success align-self-start mb-1" style="font-size:0.62rem;">' + (locale === 'en' ? 'New Book' : 'หนังสือใหม่') + '</span>';
+            });
+            const hasNewJournals = renderBookStrip('opacDiscoveryNewJournalsWrap', 'opacDiscoveryNewJournalsStrip', d.new_journals || [], function (b, locale) {
+                const issue = b.latest_issue ? (' · ' + String(b.latest_issue)) : '';
+                return '<span class="badge text-bg-info text-dark align-self-start mb-1" style="font-size:0.62rem;"><i class="bi bi-journals me-1"></i>' +
+                    api.escapeHtml((locale === 'en' ? 'New Journal' : 'วารสารใหม่') + issue) + '</span>';
             });
             const hasPop = renderBookStrip('opacDiscoveryPopularWrap', 'opacDiscoveryPopularStrip', d.popular_books || [], function (b) {
                 const rating = Number(b.avg_rating || 0);
@@ -297,7 +302,7 @@
                 return '<span class="badge text-bg-primary align-self-start mb-1" style="font-size:0.62rem;"><i class="bi bi-bookmark-star-fill me-1"></i>' + (locale === 'en' ? 'Recommended' : 'น่าอ่าน') + '</span>';
             });
 
-            if (!hasNews && !hasNew && !hasPop && !hasRec && emptyEl) {
+            if (!hasNews && !hasNew && !hasNewJournals && !hasPop && !hasRec && emptyEl) {
                 emptyEl.classList.remove('d-none');
             }
         } catch (_) {

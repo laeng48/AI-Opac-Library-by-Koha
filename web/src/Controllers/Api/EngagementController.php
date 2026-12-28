@@ -48,9 +48,10 @@ final class EngagementController
         $newsLimit = max(1, min(20, (int) ($query['news_limit'] ?? 6)));
 
         $newArrivals = $this->engagementRepository->getNewArrivals($bookLimit);
+        $newJournals = $this->engagementRepository->getNewJournals($bookLimit);
         $popularBooks = $this->engagementRepository->getPopularBooks($bookLimit);
         $excludeIds = [];
-        foreach (array_merge($newArrivals, $popularBooks) as $item) {
+        foreach (array_merge($newArrivals, $newJournals, $popularBooks) as $item) {
             if (isset($item['id']) && is_numeric($item['id'])) {
                 $excludeIds[] = (int) $item['id'];
             }
@@ -60,6 +61,11 @@ final class EngagementController
 
         return Response::success([
             'new_arrivals' => array_map(fn (array $b): array => $this->formatBookCard($b), $newArrivals),
+            'new_journals' => array_map(fn (array $b): array => $this->formatBookCard($b) + [
+                'latest_issue' => isset($b['latest_issue']) && trim((string) $b['latest_issue']) !== ''
+                    ? trim((string) $b['latest_issue'])
+                    : null,
+            ], $newJournals),
             'popular_books' => array_map(fn (array $b): array => $this->formatBookCard($b), $popularBooks),
             'recommended_books' => array_map(fn (array $b): array => $this->formatBookCard($b), $recommendedBooks),
             'news' => array_map(fn (array $n): array => $this->formatNewsItem($n), $news),

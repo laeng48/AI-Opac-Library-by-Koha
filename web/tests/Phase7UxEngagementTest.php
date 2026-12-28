@@ -294,17 +294,20 @@ final class Phase7UxEngagementTest extends TestCase
     public function testHomeShowsFullDiscoveryHubAndSearchQueriesUseDedicatedSearchPage(): void
     {
         $pdo = new InMemoryOpacPdo();
-        $pdo->seedBiblio(1, ['title' => 'AI Fundamentals', 'pub_year' => 2025, 'popularity_score' => 50.0]);
-        $pdo->seedBiblio(2, ['title' => 'Data Engineering', 'pub_year' => 2024, 'popularity_score' => 20.0]);
+        $pdo->seedBiblio(1, ['title' => 'AI Fundamentals', 'item_type' => 'BOOK', 'pub_year' => 2025, 'popularity_score' => 50.0]);
+        $pdo->seedBiblio(2, ['title' => 'Data Engineering', 'item_type' => 'BOOK', 'pub_year' => 2024, 'popularity_score' => 20.0]);
+        $pdo->seedBiblio(3, ['title' => 'Journal of Library AI', 'item_type' => 'SERIAL', 'pub_year' => 2026, 'popularity_score' => 15.0]);
 
         $csrf = new Csrf(str_repeat('b', 64));
         $pageController = new PageController($csrf, new BiblioRepository($pdo));
 
-        // 1. Home page without query renders full Discovery Hub (including recommended strip) and NO filter/results sidebar
+        // 1. Home page without query renders full Discovery Hub (including new journals & recommended strip) and NO filter/results sidebar
         $homeRes = $pageController->home(['path' => '/', 'query' => []]);
         $this->assertSame(200, $homeRes->getStatusCode());
         $homeHtml = (string) $homeRes->getRawBody();
         $this->assertStringContainsString('data-search-redirect="1"', $homeHtml);
+        $this->assertStringContainsString('id="opacDiscoveryNewArrivalsStrip"', $homeHtml);
+        $this->assertStringContainsString('id="opacDiscoveryNewJournalsStrip"', $homeHtml);
         $this->assertStringContainsString('id="opacDiscoveryRecommendedStrip"', $homeHtml);
         $this->assertStringContainsString('data-autoscroll="1"', $homeHtml);
         $this->assertStringNotContainsString('id="opacFilterForm"', $homeHtml);
@@ -323,11 +326,15 @@ final class Phase7UxEngagementTest extends TestCase
         $this->assertStringContainsString('id="opacSearchResults"', $searchHtml);
         $this->assertStringNotContainsString('id="opacDiscoveryHubSection"', $searchHtml);
 
-        // 4. Discovery Hub API returns recommended_books alongside new_arrivals and popular_books
+        // 4. Discovery Hub API separates new_arrivals (books) and new_journals (serials) alongside popular & recommended
         $engController = new EngagementController(new BiblioRepository($pdo), new EngagementRepository($pdo));
         $hubRes = $engController->discoveryHub(['query' => ['limit' => 10]]);
         $this->assertSame(200, $hubRes->getStatusCode());
         $hubData = $hubRes->getPayload()['data'];
+        $this->assertArrayHasKey('new_journals', $hubData);
+        $this->assertCount(2, $hubData['new_arrivals']);
+        $this->assertCount(1, $hubData['new_journals']);
+        $this->assertSame('Journal of Library AI', $hubData['new_journals'][0]['title']);
         $this->assertArrayHasKey('recommended_books', $hubData);
         $this->assertTrue(count($hubData['recommended_books']) > 0);
     }

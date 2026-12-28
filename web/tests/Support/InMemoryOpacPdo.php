@@ -1139,6 +1139,45 @@ final class InMemoryOpacStatement extends PDOStatement
             return true;
         }
 
+        // Discovery Hub: New Books (excluding serials) vs New Journals (serials only)
+        if (str_contains($normalized, 'FROM biblios b LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id WHERE b.is_active = 1')
+            && (str_contains($normalized, 'AND NOT ( UPPER(COALESCE(b.item_type') || str_contains($normalized, 'AND ( UPPER(COALESCE(b.item_type'))) {
+            $journalsOnly = str_contains($normalized, 'AND ( UPPER(COALESCE(b.item_type');
+            $limit = (int) ($this->bindings[':limit'] ?? 14);
+            $serialTypes = ['SERIAL', 'SERIALS', 'JOURNAL', 'JOURNALS', 'PERIODICAL', 'PERIODICALS', 'CR', 'PER', 'SER', 'MAG', 'MAGAZINE', 'NEWSPAPER', 'NP', 'EJOURNAL', 'E-JOURNAL'];
+            $serialBiblioIds = [];
+            foreach ($this->db->serialHoldings as $sh) {
+                $serialBiblioIds[(int) ($sh['biblio_id'] ?? 0)] = (string) ($sh['volume_issue'] ?? '');
+            }
+            $matched = [];
+            foreach ($this->db->biblios as $b) {
+                if ((int) ($b['is_active'] ?? 1) !== 1) {
+                    continue;
+                }
+                $it = strtoupper(trim((string) ($b['item_type'] ?? '')));
+                $rawIt = (string) ($b['item_type'] ?? '');
+                $isSerial = in_array($it, $serialTypes, true)
+                    || str_contains($rawIt, 'วารสาร')
+                    || str_contains($rawIt, 'นิตยสาร')
+                    || str_contains($rawIt, 'สิ่งพิมพ์ต่อเนื่อง')
+                    || isset($serialBiblioIds[(int) $b['id']]);
+                if ($journalsOnly && !$isSerial) {
+                    continue;
+                }
+                if (!$journalsOnly && $isSerial) {
+                    continue;
+                }
+                $row = $this->enrichBiblioWithCache($b);
+                if ($journalsOnly && isset($serialBiblioIds[(int) $b['id']])) {
+                    $row['latest_issue'] = $serialBiblioIds[(int) $b['id']];
+                }
+                $matched[] = $row;
+            }
+            usort($matched, static fn (array $a, array $b): int => strcmp((string) ($b['imported_at'] ?? ''), (string) ($a['imported_at'] ?? '')) ?: ((int) $b['id'] <=> (int) $a['id']));
+            $this->rows = array_slice($matched, 0, $limit);
+            return true;
+        }
+
         if (str_contains($normalized, 'FROM biblios b LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id WHERE b.is_active = 1')) {
             $isCount = str_starts_with($normalized, 'SELECT COUNT(*) AS cnt');
             $q = (string) ($this->bindings[':q_match'] ?? trim((string) ($this->bindings[':lk_title'] ?? ''), '%'));

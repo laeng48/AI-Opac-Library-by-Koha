@@ -23,6 +23,9 @@ All notable changes to **AI-Powered Library Discovery & Recommendation System (N
   - **AI Reading Pack Generator** (`GET /ai-reading-pack`, `POST /api/v1/ai/reading-pack`): Curates 100% real catalog books from a research topic or Course Syllabus into 3 progressive tiers (Foundations → Core & Deep Dive → Applied & Research) with 1-click Save as Shareable Reading List, Add All to Cart, and Batch Citation Export.
   - **AI Book Comparator** (`POST /api/v1/ai/compare-books`): Side-by-side comparison modal right inside the Book Cart drawer (for 2–4 selected books) comparing difficulty level, scope, recency, strengths, and best-for recommendations.
   - **AI Collection Gap Advisor** (`POST /api/v1/admin/analytics/collection-gap-advisor`): Integrated into Admin Zero-Result Queries (`/admin/zero-results`) to cluster missed searches and pending purchase suggestions into prioritized acquisition recommendations for librarians.
+- **Separate New Books & New Journals on Home Discovery Hub**:
+  - Updated `GET /api/v1/discovery/hub` (`EngagementRepository::getNewArrivals` & `getNewJournals`) to cleanly separate new books (`new_arrivals`) from new journals/serials (`new_journals`, matching Koha serial item types and `serial_holdings` with latest issue badge).
+  - Added dedicated **วารสารมาใหม่ (New Journals & Serials)** auto-scrolling carousel section on the Home page (`/`).
 
 ## [1.1.0] - 2026-12-25
 

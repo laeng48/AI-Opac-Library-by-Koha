@@ -37,14 +37,14 @@ final class EngagementRepository
     // =========================================================================
 
     /**
-     * Fetch newest active biblios ordered by imported_at DESC, id DESC.
+     * Fetch newest active books (excluding serials/journals) ordered by imported_at DESC, id DESC.
      *
      * @return list<array<string, mixed>>
      */
     public function getNewArrivals(int $limit = 8): array
     {
         $safeLimit = max(1, min(50, $limit));
-        $stmt = $this->pdo->prepare(
+        $sqlWithHoldings =
             'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
                     b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
                     b.shelving_location, b.popularity_score, b.avg_rating, b.rating_count,
@@ -54,15 +54,118 @@ final class EngagementRepository
              FROM biblios b
              LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
              WHERE b.is_active = 1
+               AND NOT (
+                   UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
+                   OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
+                   OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
+                   OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
+                   OR EXISTS (SELECT 1 FROM serial_holdings sh WHERE sh.biblio_id = b.id)
+               )
              ORDER BY b.imported_at DESC, b.id DESC
-             LIMIT :limit'
-        );
-        $stmt->bindValue(':limit', $safeLimit, PDO::PARAM_INT);
-        $stmt->execute();
+             LIMIT :limit';
 
-        /** @var list<array<string, mixed>> $rows */
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        return $rows;
+        try {
+            $stmt = $this->pdo->prepare($sqlWithHoldings);
+            $stmt->bindValue(':limit', $safeLimit, PDO::PARAM_INT);
+            $stmt->execute();
+
+            /** @var list<array<string, mixed>> $rows */
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return $rows;
+        } catch (Throwable) {
+            // Fallback when serial_holdings table has not yet been migrated
+            $stmt = $this->pdo->prepare(
+                'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
+                        b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
+                        b.shelving_location, b.popularity_score, b.avg_rating, b.rating_count,
+                        b.imported_at,
+                        COALESCE(c.available_copies, 0) AS available_copies,
+                        COALESCE(c.total_copies, 0) AS total_copies
+                 FROM biblios b
+                 LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
+                 WHERE b.is_active = 1
+                   AND NOT (
+                       UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
+                       OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
+                       OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
+                       OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
+                   )
+                 ORDER BY b.imported_at DESC, b.id DESC
+                 LIMIT :limit'
+            );
+            $stmt->bindValue(':limit', $safeLimit, PDO::PARAM_INT);
+            $stmt->execute();
+
+            /** @var list<array<string, mixed>> $rows */
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return $rows;
+        }
+    }
+
+    /**
+     * Fetch newest active journals / serials / periodicals ordered by imported_at DESC, id DESC.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getNewJournals(int $limit = 8): array
+    {
+        $safeLimit = max(1, min(50, $limit));
+        $sqlWithHoldings =
+            'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
+                    b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
+                    b.shelving_location, b.popularity_score, b.avg_rating, b.rating_count,
+                    b.imported_at,
+                    COALESCE(c.available_copies, 0) AS available_copies,
+                    COALESCE(c.total_copies, 0) AS total_copies,
+                    (SELECT sh2.volume_issue FROM serial_holdings sh2 WHERE sh2.biblio_id = b.id ORDER BY sh2.published_date DESC, sh2.id DESC LIMIT 1) AS latest_issue
+             FROM biblios b
+             LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
+             WHERE b.is_active = 1
+               AND (
+                   UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
+                   OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
+                   OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
+                   OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
+                   OR EXISTS (SELECT 1 FROM serial_holdings sh WHERE sh.biblio_id = b.id)
+               )
+             ORDER BY b.imported_at DESC, b.id DESC
+             LIMIT :limit';
+
+        try {
+            $stmt = $this->pdo->prepare($sqlWithHoldings);
+            $stmt->bindValue(':limit', $safeLimit, PDO::PARAM_INT);
+            $stmt->execute();
+
+            /** @var list<array<string, mixed>> $rows */
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return $rows;
+        } catch (Throwable) {
+            $stmt = $this->pdo->prepare(
+                'SELECT b.id, b.title, b.subtitle, b.author, b.pub_year, b.call_number,
+                        b.isbn, b.cover_url, b.language, b.item_type, b.branch_code,
+                        b.shelving_location, b.popularity_score, b.avg_rating, b.rating_count,
+                        b.imported_at,
+                        COALESCE(c.available_copies, 0) AS available_copies,
+                        COALESCE(c.total_copies, 0) AS total_copies
+                 FROM biblios b
+                 LEFT JOIN ils_availability_cache c ON c.biblio_id = b.id
+                 WHERE b.is_active = 1
+                   AND (
+                       UPPER(COALESCE(b.item_type, \'\')) IN (\'SERIAL\', \'SERIALS\', \'JOURNAL\', \'JOURNALS\', \'PERIODICAL\', \'PERIODICALS\', \'CR\', \'PER\', \'SER\', \'MAG\', \'MAGAZINE\', \'NEWSPAPER\', \'NP\', \'EJOURNAL\', \'E-JOURNAL\')
+                       OR COALESCE(b.item_type, \'\') LIKE \'%วารสาร%\'
+                       OR COALESCE(b.item_type, \'\') LIKE \'%นิตยสาร%\'
+                       OR COALESCE(b.item_type, \'\') LIKE \'%สิ่งพิมพ์ต่อเนื่อง%\'
+                   )
+                 ORDER BY b.imported_at DESC, b.id DESC
+                 LIMIT :limit'
+            );
+            $stmt->bindValue(':limit', $safeLimit, PDO::PARAM_INT);
+            $stmt->execute();
+
+            /** @var list<array<string, mixed>> $rows */
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return $rows;
+        }
     }
 
     /**
