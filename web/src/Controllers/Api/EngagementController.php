@@ -369,6 +369,38 @@ final class EngagementController
     }
 
     /**
+     * GET /api/v1/shelf-maps/location/{location}
+     * Proxies & caches Koha shelving location floor map images (e.g. /map/13014.gif).
+     *
+     * @param array<string, mixed> $request
+     */
+    public function locationMapImage(array $request): Response
+    {
+        $params = is_array($request['params'] ?? null) ? $request['params'] : [];
+        $location = trim((string) ($params['location'] ?? ''));
+        if ($location === '' || preg_match('/^[A-Za-z0-9_\-]{1,64}$/', $location) !== 1) {
+            return Response::validationError('Invalid shelving location code.');
+        }
+
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $forceRefresh = isset($query['refresh']) && in_array(strtolower((string) $query['refresh']), ['1', 'true', 'yes'], true);
+
+        $service = $this->kohaItemImageService ?? new KohaItemImageService();
+        $result = $service->getLocationMapImage($location, $forceRefresh);
+
+        if (!$result['found'] || $result['bytes'] === '') {
+            return Response::notFound('No floor map image available for this shelving location.');
+        }
+
+        return Response::binary($result['bytes'], $result['content_type'], 200, [
+            'Cache-Control' => 'public, max-age=86400',
+            'X-Shelf-Map-Source' => $result['source'],
+            'X-Shelf-Map-Cache' => $result['cached'] ? 'HIT' : 'MISS',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
      * POST /api/v1/preferences/locale
      * Body: { locale: "th"|"en" }
      * Sets opac_lang cookie (SameSite=Lax, 1 year).

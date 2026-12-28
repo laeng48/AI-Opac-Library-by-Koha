@@ -228,6 +228,7 @@ $router->get('/api/v1/books/{id}/availability', [$bookController, 'availability'
 ]);
 $router->get('/api/v1/books/{id}/cover', [$bookController, 'cover']);
 $router->get('/api/v1/items/{item_id}/image', [$engagementController, 'itemImage']);
+$router->get('/api/v1/shelf-maps/location/{location}', [$engagementController, 'locationMapImage']);
 $router->get('/api/v1/books/{id}/citations', [$academicController, 'bookCitations'], [
     $authMiddleware->optional(),
 ]);

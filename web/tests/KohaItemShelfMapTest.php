@@ -33,6 +33,9 @@ final class KohaItemShelfMapTest extends TestCase
                 if (str_contains($url, 'itemnumber=607544')) {
                     return ['ok' => true, 'bytes' => $this->fakeBytes, 'content_type' => 'image/png'];
                 }
+                if (str_contains($url, '/map/13014.gif')) {
+                    return ['ok' => true, 'bytes' => $this->fakeBytes, 'content_type' => 'image/gif'];
+                }
                 return ['ok' => false, 'bytes' => '', 'content_type' => ''];
             }
         };
@@ -108,6 +111,12 @@ final class KohaItemShelfMapTest extends TestCase
         $this->assertCount(1, $maps);
         $this->assertSame('/api/v1/items/607544/image', $maps[0]['image_url']);
         $this->assertSame('ODI General Collection', $maps[0]['library_name']);
+
+        // 5. Location map (/map/13014.gif) proxy endpoint works and caches
+        $locRes = $controller->locationMapImage(['params' => ['location' => '13014'], 'query' => []]);
+        $this->assertSame(200, $locRes->getStatusCode());
+        $this->assertSame('image/gif', $locRes->getHeaders()['Content-Type'] ?? '');
+        $this->assertSame($fakePng, (string) $locRes->getRawBody());
 
         $imgRes = $controller->itemImage(['params' => ['item_id' => '607544'], 'query' => []]);
         $this->assertSame(200, $imgRes->getStatusCode());

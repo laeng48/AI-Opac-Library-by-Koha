@@ -124,8 +124,89 @@ class KohaItemImageService
     }
 
     /**
+     * Resolve a Koha shelving-location floor map image (e.g. `{opac_base_url}/map/{location}.gif`, `.png`, `.jpg`).
+     * Cached on disk by location code so all books on the same shelf share one cached image.
+     *
+     * @return array{found: bool, bytes: string, content_type: string, source: string, cached: bool}
+     */
+    public function getLocationMapImage(string $locationCode, bool $forceRefresh = false): array
+    {
+        $cleanLoc = trim($locationCode);
+        if ($cleanLoc === '' || preg_match('/^[A-Za-z0-9_\-]{1,64}$/', $cleanLoc) !== 1) {
+            return ['found' => false, 'bytes' => '', 'content_type' => '', 'source' => 'none', 'cached' => false];
+        }
+
+        $this->ensureCacheDir();
+
+        $safeFileKey = 'loc_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $cleanLoc);
+        $imgPath = $this->cacheDir . DIRECTORY_SEPARATOR . $safeFileKey . '.img';
+        $metaPath = $this->cacheDir . DIRECTORY_SEPARATOR . $safeFileKey . '.meta.json';
+        $nonePath = $this->cacheDir . DIRECTORY_SEPARATOR . $safeFileKey . '.none';
+
+        if (!$forceRefresh) {
+            if (is_file($imgPath) && is_file($metaPath)) {
+                $metaRaw = @file_get_contents($metaPath);
+                $meta = is_string($metaRaw) ? json_decode($metaRaw, true) : null;
+                if (is_array($meta) && (int) ($meta['expires_at'] ?? 0) > time()) {
+                    $bytes = @file_get_contents($imgPath);
+                    if (is_string($bytes) && strlen($bytes) >= self::MIN_REAL_IMAGE_BYTES) {
+                        return [
+                            'found' => true,
+                            'bytes' => $bytes,
+                            'content_type' => (string) ($meta['content_type'] ?? 'image/gif'),
+                            'source' => (string) ($meta['source'] ?? 'koha_location_map'),
+                            'cached' => true,
+                        ];
+                    }
+                }
+            }
+
+            if (is_file($nonePath)) {
+                $noneRaw = @file_get_contents($nonePath);
+                $expires = is_string($noneRaw) ? (int) trim($noneRaw) : 0;
+                if ($expires > time()) {
+                    return ['found' => false, 'bytes' => '', 'content_type' => '', 'source' => 'none', 'cached' => true];
+                }
+            }
+        }
+
+        if ($this->opacBaseUrl !== '') {
+            $customTemplate = trim(Env::getString('ILS_SHELF_MAP_URL_TEMPLATE', ''));
+            $candidates = [];
+            if ($customTemplate !== '' && str_contains($customTemplate, '{location}')) {
+                $candidates[] = str_replace('{location}', rawurlencode($cleanLoc), $customTemplate);
+            } else {
+                foreach (['gif', 'png', 'jpg'] as $ext) {
+                    $candidates[] = $this->opacBaseUrl . '/map/' . rawurlencode($cleanLoc) . '.' . $ext;
+                }
+            }
+
+            foreach ($candidates as $url) {
+                $fetched = $this->fetchImage($url, $this->verifySsl);
+                if ($fetched['ok']) {
+                    $this->writePositiveCache($imgPath, $metaPath, $nonePath, $fetched['bytes'], $fetched['content_type'], 'koha_location_map');
+                    return [
+                        'found' => true,
+                        'bytes' => $fetched['bytes'],
+                        'content_type' => $fetched['content_type'],
+                        'source' => 'koha_location_map',
+                        'cached' => false,
+                    ];
+                }
+            }
+        }
+
+        @file_put_contents($nonePath, (string) (time() + self::NEGATIVE_TTL_SECONDS));
+        @unlink($imgPath);
+        @unlink($metaPath);
+
+        return ['found' => false, 'bytes' => '', 'content_type' => '', 'source' => 'none', 'cached' => false];
+    }
+
+    /**
      * Probe Koha items belonging to a biblio and return metadata for items that have
-     * a real item-level shelf map / image available.
+     * a real shelf map image (via Koha `/map/{location}.gif|png|jpg`, `opac-image.pl?itemnumber=...`,
+     * or item URI `952$u`).
      *
      * @param list<array<string, mixed>> $items
      * @return list<array<string, mixed>>
@@ -133,19 +214,54 @@ class KohaItemImageService
     public function resolveItemMapsForBiblio(array $items, bool $forceRefresh = false): array
     {
         $maps = [];
-        $checked = 0;
-        $seenIds = [];
+        $seenLocations = [];
+        $seenItemIds = [];
+        $locChecks = 0;
+        $itemChecks = 0;
 
+        // 1. Primary: Check Koha shelving location maps (/map/{location}.gif|.png|.jpg)
         foreach ($items as $item) {
-            if (!is_array($item) || $checked >= self::MAX_ITEMS_PER_BIBLIO) {
+            if (!is_array($item) || $locChecks >= self::MAX_ITEMS_PER_BIBLIO) {
+                break;
+            }
+            $locCode = trim((string) ($item['location'] ?? ''));
+            if ($locCode === '' || isset($seenLocations[$locCode])) {
+                continue;
+            }
+            $seenLocations[$locCode] = true;
+            $locChecks++;
+
+            $locRes = $this->getLocationMapImage($locCode, $forceRefresh);
+            if ($locRes['found']) {
+                $maps[] = [
+                    'item_id' => isset($item['item_id']) && is_numeric($item['item_id']) ? (int) $item['item_id'] : 0,
+                    'barcode' => (string) ($item['barcode'] ?? ''),
+                    'call_number' => (string) ($item['call_number'] ?? ''),
+                    'library' => (string) ($item['library'] ?? ''),
+                    'library_name' => (string) ($item['library_name'] ?? ''),
+                    'location' => $locCode,
+                    'source' => $locRes['source'],
+                    'image_url' => '/api/v1/shelf-maps/location/' . rawurlencode($locCode),
+                ];
+            }
+        }
+
+        // If location maps were found, return them right away without extra per-item network calls
+        if ($maps !== []) {
+            return $maps;
+        }
+
+        // 2. Fallback: Check per-item Koha cover/map images (opac-image.pl?itemnumber=...) & item URI (952$u)
+        foreach ($items as $item) {
+            if (!is_array($item) || $itemChecks >= self::MAX_ITEMS_PER_BIBLIO) {
                 break;
             }
             $itemId = isset($item['item_id']) && is_numeric($item['item_id']) ? (int) $item['item_id'] : 0;
-            if ($itemId <= 0 || isset($seenIds[$itemId])) {
+            if ($itemId <= 0 || isset($seenItemIds[$itemId])) {
                 continue;
             }
-            $seenIds[$itemId] = true;
-            $checked++;
+            $seenItemIds[$itemId] = true;
+            $itemChecks++;
 
             $itemUri = is_string($item['uri'] ?? null) ? trim($item['uri']) : null;
             $res = $this->getItemImage($itemId, $itemUri, $forceRefresh);
