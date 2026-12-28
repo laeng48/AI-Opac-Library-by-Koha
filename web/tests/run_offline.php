@@ -120,6 +120,7 @@ $testClasses = [
     \Tests\SmartQueryHelperTest::class,
     \Tests\PurchaseSuggestionAndRenewAllTest::class,
     \Tests\AiDiscoveryFeaturesTest::class,
+    \Tests\KohaItemShelfMapTest::class,
 ];
 
 $totalTests = 0;

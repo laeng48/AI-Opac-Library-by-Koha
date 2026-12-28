@@ -141,26 +141,36 @@ $base = rtrim($baseUrl ?? '', '/');
 
                 if (!api || !bookId) return;
 
-                // Load Shelf Map location summary
+                // Load Shelf Map location summary (+ Koha item-level floor map image if available)
                 api.get('/api/v1/books/' + encodeURIComponent(bookId) + '/shelf-map', null, { silent: true })
                     .then(function (res) {
                         var locEl = document.getElementById('opacSlipShelfLocation');
                         if (!locEl) return;
                         var d = (res && res.data) || {};
                         var zone = d.matched_zone || d.zone || null;
+                        var itemMaps = Array.isArray(d.koha_item_maps) ? d.koha_item_maps : [];
+                        var html = '';
                         if (zone && typeof zone === 'object') {
-                            var floor = zone.floor_label || zone.floor || '';
-                            var label = zone.zone_name || zone.label || zone.name || '';
+                            var floor = zone.floor_label || (zone.floor_number ? ('ชั้น ' + zone.floor_number) : (zone.floor || ''));
+                            var label = zone.zone_name_th || zone.zone_name || zone.label || zone.name || '';
                             var range = zone.call_number_range || '';
-                            locEl.innerHTML =
+                            html +=
                                 '<div class="d-flex flex-wrap align-items-center gap-2">' +
                                 (floor ? '<span class="badge text-bg-primary">' + api.escapeHtml(String(floor)) + '</span>' : '') +
                                 '<span class="fw-semibold text-body">' + api.escapeHtml(String(label || 'ชั้นวางทั่วไป')) + '</span>' +
                                 (range ? '<span class="text-body-secondary">(' + api.escapeHtml(String(range)) + ')</span>' : '') +
                                 '</div>';
-                        } else {
-                            locEl.textContent = 'ติดต่อเคาน์เตอร์บรรณารักษ์เพื่อสอบถามตำแหน่งชั้นวาง';
+                        } else if (itemMaps.length === 0) {
+                            html += 'ติดต่อเคาน์เตอร์บรรณารักษ์เพื่อสอบถามตำแหน่งชั้นวาง';
                         }
+                        if (itemMaps.length > 0 && itemMaps[0].image_url) {
+                            var imgSrc = api.url(String(itemMaps[0].image_url));
+                            html +=
+                                '<div class="mt-2 border rounded-2 overflow-hidden bg-white text-center">' +
+                                '<img src="' + api.escapeHtml(imgSrc) + '" alt="แผนผังชั้นวางจาก Koha Item" class="img-fluid" style="max-height: 220px; object-fit: contain;">' +
+                                '</div>';
+                        }
+                        locEl.innerHTML = html;
                     })
                     .catch(function () {
                         var locEl = document.getElementById('opacSlipShelfLocation');

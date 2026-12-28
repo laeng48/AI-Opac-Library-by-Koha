@@ -1764,6 +1764,7 @@ $decodeList = static function (mixed $raw): array {
                         var res = await api.get('/api/v1/books/' + encodeURIComponent(biblioId) + '/shelf-map', null, { silent: true });
                         var d = (res && res.data) || {};
                         var zone = d.matched_zone || d.zone || (d.zone_name_th || d.zone_name_en ? d : null);
+                        var kohaItemMaps = Array.isArray(d.koha_item_maps) ? d.koha_item_maps : [];
                         var rawZones = Array.isArray(d.all_zones)
                             ? d.all_zones
                             : (Array.isArray(d.floor_zones) ? d.floor_zones : (Array.isArray(d.zones) ? d.zones : []));
@@ -1771,30 +1772,119 @@ $decodeList = static function (mixed $raw): array {
                             ? rawZones.filter(function (z) { return Number(z.floor_number) === Number(zone.floor_number); })
                             : rawZones;
 
-                        if (!zone) {
+                        if (!zone && kohaItemMaps.length === 0) {
                             shelfMapContent.innerHTML = '<div class="small text-body-secondary">ไม่พบข้อมูลแผนผังชั้นวางสำหรับเลขเรียกหนังสือนี้</div>';
                             return;
                         }
 
-                        var floorNum = zone.floor_number !== undefined && zone.floor_number !== null ? String(zone.floor_number) : '';
+                        var floorNum = zone && zone.floor_number !== undefined && zone.floor_number !== null ? String(zone.floor_number) : '';
                         if (shelfMapFloorBadge && floorNum !== '') {
                             shelfMapFloorBadge.textContent = (activeLocale === 'en' ? 'Floor ' : 'ชั้น ') + floorNum;
                             shelfMapFloorBadge.classList.remove('d-none');
                         }
 
-                        var zoneName = pickLoc(zone, 'zone_name_th', 'zone_name_en', 'zone_code');
-                        var zoneDesc = pickLoc(zone, 'description_th', 'description_en', 'description');
-                        var callRange = zone.call_number_range
-                            ? String(zone.call_number_range)
-                            : ((zone.call_number_start || zone.call_prefix_start || '') +
-                                ((zone.call_number_end || zone.call_prefix_end) ? ' – ' + (zone.call_number_end || zone.call_prefix_end) : ''));
+                        var headerHtml = '';
+                        if (zone) {
+                            var zoneName = pickLoc(zone, 'zone_name_th', 'zone_name_en', 'zone_code');
+                            var zoneDesc = pickLoc(zone, 'description_th', 'description_en', 'description');
+                            var callRange = zone.call_number_range
+                                ? String(zone.call_number_range)
+                                : ((zone.call_number_start || zone.call_prefix_start || '') +
+                                    ((zone.call_number_end || zone.call_prefix_end) ? ' – ' + (zone.call_number_end || zone.call_prefix_end) : ''));
 
-                        shelfMapContent.innerHTML =
-                            '<div class="fw-semibold small mb-1">' + api.escapeHtml(zoneName || 'โซนหนังสือ') + '</div>' +
-                            (callRange ? '<div class="small text-body-secondary mb-1">ช่วงเลขเรียก: <code>' + api.escapeHtml(callRange) + '</code></div>' : '') +
-                            (zoneDesc ? '<div class="small text-body-secondary mb-2">' + api.escapeHtml(zoneDesc) + '</div>' : '');
+                            headerHtml =
+                                '<div class="fw-semibold small mb-1">' + api.escapeHtml(zoneName || 'โซนหนังสือ') + '</div>' +
+                                (callRange ? '<div class="small text-body-secondary mb-1">ช่วงเลขเรียก: <code>' + api.escapeHtml(callRange) + '</code></div>' : '') +
+                                (zoneDesc ? '<div class="small text-body-secondary mb-2">' + api.escapeHtml(zoneDesc) + '</div>' : '');
+                        }
 
-                        shelfMapContent.appendChild(buildFloorPlanSvg(zone, floorZones));
+                        shelfMapContent.innerHTML = headerHtml;
+
+                        if (kohaItemMaps.length > 0) {
+                            var activeIdx = 0;
+                            var kohaWrap = document.createElement('div');
+                            kohaWrap.className = 'mb-2';
+
+                            var renderKohaMap = function (idx) {
+                                var m = kohaItemMaps[idx] || kohaItemMaps[0];
+                                var imgSrc = api.url(String(m.image_url || ''));
+                                var captionParts = [];
+                                if (m.library_name) captionParts.push(m.library_name);
+                                if (m.call_number) captionParts.push(m.call_number);
+                                if (m.barcode) captionParts.push('บาร์โค้ด: ' + m.barcode);
+
+                                var tabsHtml = '';
+                                if (kohaItemMaps.length > 1) {
+                                    tabsHtml = '<div class="d-flex flex-wrap gap-1 mb-2">';
+                                    kohaItemMaps.forEach(function (item, i) {
+                                        var label = item.library_name || item.barcode || ('Item #' + item.item_id);
+                                        tabsHtml += '<button type="button" class="btn btn-xs ' +
+                                            (i === idx ? 'btn-primary' : 'btn-outline-secondary') +
+                                            ' rounded-pill py-0 px-2" style="font-size:0.72rem;" data-koha-map-idx="' + i + '">' +
+                                            api.escapeHtml(String(label)) + '</button>';
+                                    });
+                                    tabsHtml += '</div>';
+                                }
+
+                                kohaWrap.innerHTML =
+                                    '<div class="d-flex align-items-center justify-content-between gap-2 mb-2">' +
+                                    '<span class="badge text-bg-info text-dark" style="font-size:0.7rem;"><i class="bi bi-image me-1"></i>ภาพแผนผังจาก Koha Item</span>' +
+                                    '<a href="' + api.escapeHtml(imgSrc) + '" target="_blank" rel="noopener noreferrer" class="small text-decoration-none"><i class="bi bi-arrows-fullscreen me-1"></i>ขยายเต็มจอ</a>' +
+                                    '</div>' +
+                                    tabsHtml +
+                                    '<div class="border rounded-3 overflow-hidden bg-white text-center mb-1" style="cursor: zoom-in;">' +
+                                    '<img src="' + api.escapeHtml(imgSrc) + '" alt="แผนผังชั้นวางจาก Koha Item" class="img-fluid" style="max-height: 260px; object-fit: contain;" data-koha-map-zoom="' + api.escapeHtml(imgSrc) + '">' +
+                                    '</div>' +
+                                    (captionParts.length ? '<div class="text-body-secondary" style="font-size:0.74rem;">' + api.escapeHtml(captionParts.join(' · ')) + '</div>' : '');
+
+                                kohaWrap.querySelectorAll('[data-koha-map-idx]').forEach(function (btn) {
+                                    btn.addEventListener('click', function () {
+                                        activeIdx = Number(btn.getAttribute('data-koha-map-idx') || 0);
+                                        renderKohaMap(activeIdx);
+                                    });
+                                });
+
+                                var zoomImg = kohaWrap.querySelector('[data-koha-map-zoom]');
+                                if (zoomImg) {
+                                    zoomImg.addEventListener('click', function () {
+                                        var zoomModalEl = document.getElementById('opacShelfMapZoomModal');
+                                        var zoomTarget = document.getElementById('opacShelfMapZoomImg');
+                                        if (zoomModalEl && zoomTarget && window.bootstrap && window.bootstrap.Modal) {
+                                            zoomTarget.src = imgSrc;
+                                            window.bootstrap.Modal.getOrCreateInstance(zoomModalEl).show();
+                                        } else {
+                                            window.open(imgSrc, '_blank', 'noopener,noreferrer');
+                                        }
+                                    });
+                                }
+                            };
+
+                            renderKohaMap(0);
+                            shelfMapContent.appendChild(kohaWrap);
+
+                            if (zone) {
+                                var svgToggleWrap = document.createElement('div');
+                                svgToggleWrap.className = 'mt-2';
+                                var svgToggleBtn = document.createElement('button');
+                                svgToggleBtn.type = 'button';
+                                svgToggleBtn.className = 'btn btn-outline-secondary btn-sm w-100';
+                                svgToggleBtn.innerHTML = '<i class="bi bi-map me-1"></i>แสดงแผนผังโซน SVG เพิ่มเติม';
+                                var svgHolder = document.createElement('div');
+                                svgHolder.className = 'mt-2 d-none';
+                                svgHolder.appendChild(buildFloorPlanSvg(zone, floorZones));
+                                svgToggleBtn.addEventListener('click', function () {
+                                    var hidden = svgHolder.classList.toggle('d-none');
+                                    svgToggleBtn.innerHTML = hidden
+                                        ? '<i class="bi bi-map me-1"></i>แสดงแผนผังโซน SVG เพิ่มเติม'
+                                        : '<i class="bi bi-chevron-up me-1"></i>ซ่อนแผนผังโซน SVG';
+                                });
+                                svgToggleWrap.appendChild(svgToggleBtn);
+                                svgToggleWrap.appendChild(svgHolder);
+                                shelfMapContent.appendChild(svgToggleWrap);
+                            }
+                        } else if (zone) {
+                            shelfMapContent.appendChild(buildFloorPlanSvg(zone, floorZones));
+                        }
                     } catch (_) {
                         shelfMapContent.innerHTML = '<div class="small text-body-secondary">ไม่สามารถโหลดแผนผังชั้นวางได้ในขณะนี้</div>';
                     }
@@ -2087,6 +2177,23 @@ $decodeList = static function (mixed $raw): array {
                 bindMarcCopyButton('opacCopyRawJsonBtn');
             });
         </script>
+
+        <!-- Shelf Map Image Lightbox Modal -->
+        <div class="modal fade" id="opacShelfMapZoomModal" tabindex="-1" aria-labelledby="opacShelfMapZoomModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" id="opacShelfMapZoomModalLabel">
+                            <i class="bi bi-geo-alt-fill text-primary me-2"></i>ภาพแผนผังชั้นวางหนังสือ (Koha Item)
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+                    </div>
+                    <div class="modal-body text-center bg-light">
+                        <img id="opacShelfMapZoomImg" src="" alt="แผนผังชั้นวางหนังสือขนาดขยาย" class="img-fluid rounded">
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- QR Call Number Slip Modal -->
         <div class="modal fade" id="opacQrSlipModal" tabindex="-1" aria-labelledby="opacQrSlipModalLabel" aria-hidden="true">

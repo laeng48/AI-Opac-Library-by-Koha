@@ -1,9 +1,9 @@
 {
-    "version": "1.1.0",
-    "released_at": "2026-12-25",
+    "version": "1.1.1",
+    "released_at": "2026-12-28",
     "channel": "stable",
     "min_php": "8.1",
     "min_python": "3.10",
     "github_repo": "laeng48/AI-Opac-Library-by-Koha",
-    "release_notes": "Initial WordPress-style System Updater & Auto-Migration engine, Koha manual sync fallback, modal clipboard fix, and dedicated OPAC search page with auto-scrolling Discovery Hub."
+    "release_notes": "Added Koha item-level Shelf Map images with lightbox zoom, separate New Books & New Journals carousels on Home (MARC 21 Leader/ISSN aware), AI Reading Pack Generator, AI Book Comparator, AI Collection Gap Advisor, Zotero/Mendeley COinS tags, QR Call Number Slip + Library Kiosk Mode, Smart Typo & Thai-EN keyboard fixer, Batch Renew All, and Patron Purchase Suggestions."
 }

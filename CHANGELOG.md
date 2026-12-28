@@ -2,9 +2,13 @@
 
 All notable changes to **AI-Powered Library Discovery & Recommendation System (Next-Gen AI OPAC)** are documented in this file.
 
-## [Unreleased]
+## [1.1.1] - 2026-12-28
 
 ### Added
+- **Koha Item-Level Shelf Map Image Integration**:
+  - Added `App\Services\KohaItemImageService` and `GET /api/v1/items/{item_id}/image` proxy with 7-day disk caching, 43-byte placeholder filtering, and SSRF-safe item URI (`952$u`) fallback.
+  - Upgraded `GET /api/v1/books/{id}/shelf-map` to resolve real Koha item-level floor/shelf map images (`opac-image.pl?itemnumber=...`) into `koha_item_maps`.
+  - Upgraded the **Shelf Map** card on Book Detail (`/books/{id}`) and mobile Call Number Slip (`/books/{id}/slip`) to display real Koha item map images with item switcher pills, click-to-zoom lightbox modal, and automatic fallback to the Interactive SVG Zone Map.
 - **Zotero / Mendeley 1-Click Citation Detection (COinS + Bibliographic Meta Tags)**:
   - Added `App\Support\CoinsMetadata` generating OpenURL 1.0 COinS (`<span class="Z3988">`), Highwire Press (`citation_*`), and Dublin Core (`DC.*`) `<meta>` tags for Books, Serials/Journals, and Theses.
   - Embedded `<meta>` tags and COinS spans on Book Detail pages (`/books/{id}`), plus dynamic COinS injection with `ZoteroItemUpdated` event dispatch on Search Results (`/search`) and Shared Reading Lists (`/lists/{token}`).

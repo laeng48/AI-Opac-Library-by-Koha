@@ -206,6 +206,8 @@ class IlsAvailabilityService
                 'library' => $libCode,
                 'library_name' => $libName !== '' ? $libName : $libCode,
                 'location' => $locCode,
+                'uri' => (string) ($rawItem['uri'] ?? ''),
+                'public_notes' => (string) ($rawItem['public_notes'] ?? ''),
                 'status' => $itemStatus,
                 'due_date' => $rawItem['checked_out_date'] ?? null,
             ];

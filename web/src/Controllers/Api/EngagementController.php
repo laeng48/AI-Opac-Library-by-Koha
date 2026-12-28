@@ -8,6 +8,8 @@ use App\Config\Env;
 use App\Core\Response;
 use App\Repositories\BiblioRepository;
 use App\Repositories\EngagementRepository;
+use App\Services\IlsAvailabilityService;
+use App\Services\KohaItemImageService;
 use App\Support\I18n;
 use InvalidArgumentException;
 
@@ -27,7 +29,9 @@ final class EngagementController
 
     public function __construct(
         private readonly BiblioRepository $biblioRepository,
-        private readonly EngagementRepository $engagementRepository
+        private readonly EngagementRepository $engagementRepository,
+        private readonly ?IlsAvailabilityService $ilsAvailabilityService = null,
+        private readonly ?KohaItemImageService $kohaItemImageService = null
     ) {
     }
 
@@ -306,6 +310,22 @@ final class EngagementController
             $branchCode
         );
 
+        // Resolve real Koha item-level floor/shelf map images when ILS & image service are configured
+        $kohaItemMaps = [];
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $forceRefresh = isset($query['refresh']) && in_array(strtolower((string) $query['refresh']), ['1', 'true', 'yes'], true);
+        if ($this->ilsAvailabilityService !== null && $this->kohaItemImageService !== null && !empty($biblio['ils_biblio_id'])) {
+            try {
+                $avail = $this->ilsAvailabilityService->getAvailability($biblio, $forceRefresh);
+                $items = is_array($avail['items'] ?? null) ? $avail['items'] : [];
+                if ($items !== []) {
+                    $kohaItemMaps = $this->kohaItemImageService->resolveItemMapsForBiblio($items, $forceRefresh);
+                }
+            } catch (\Throwable $e) {
+                error_log('[OPAC-SHELFMAP] Failed to resolve Koha item images: ' . $e->getMessage());
+            }
+        }
+
         return Response::success([
             'biblio_id' => $biblioId,
             'call_number' => $callNumber !== '' ? $callNumber : null,
@@ -313,6 +333,38 @@ final class EngagementController
             'branch_code' => $branchCode !== '' ? $branchCode : null,
             'matched_zone' => $resolved['matched_zone'],
             'all_zones' => $resolved['all_zones'],
+            'koha_item_maps' => $kohaItemMaps,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/items/{item_id}/image
+     * Proxies & caches a Koha item-level image (e.g. shelf/floor map) with safe headers.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function itemImage(array $request): Response
+    {
+        $itemId = $this->extractPositiveIntParam($request, 'item_id');
+        if ($itemId === null) {
+            return Response::validationError('Invalid Koha item ID.');
+        }
+
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $forceRefresh = isset($query['refresh']) && in_array(strtolower((string) $query['refresh']), ['1', 'true', 'yes'], true);
+
+        $service = $this->kohaItemImageService ?? new KohaItemImageService();
+        $result = $service->getItemImage($itemId, null, $forceRefresh);
+
+        if (!$result['found'] || $result['bytes'] === '') {
+            return Response::notFound('No item-level image available for this Koha item.');
+        }
+
+        return Response::binary($result['bytes'], $result['content_type'], 200, [
+            'Cache-Control' => 'public, max-age=86400',
+            'X-Shelf-Map-Source' => $result['source'],
+            'X-Shelf-Map-Cache' => $result['cached'] ? 'HIT' : 'MISS',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 

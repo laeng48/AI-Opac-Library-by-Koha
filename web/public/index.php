@@ -36,6 +36,7 @@ use App\Services\AiDiscoveryService;
 use App\Services\CitationService;
 use App\Services\IlsAvailabilityService;
 use App\Services\KohaHoldService;
+use App\Services\KohaItemImageService;
 use App\Services\KohaSyncService;
 use App\Services\LdapAuthService;
 use App\Services\MigrationService;
@@ -124,8 +125,9 @@ $bookController = new BookController($biblioRepository, $ilsAvailabilityService)
 $feedbackController = new FeedbackController($biblioRepository, $aiClientService);
 $memberController = new MemberController($userRepository, $biblioRepository, $aiClientService);
 $holdController = new HoldController($kohaHoldService, $biblioRepository, $aiClientService, $userRepository);
+$kohaItemImageService = new KohaItemImageService();
 $academicController = new AcademicController($biblioRepository, $readingListRepository, $academicRepository, $citationService);
-$engagementController = new EngagementController($biblioRepository, $engagementRepository);
+$engagementController = new EngagementController($biblioRepository, $engagementRepository, $ilsAvailabilityService, $kohaItemImageService);
 $purchaseSuggestionController = new PurchaseSuggestionController($purchaseSuggestionRepository);
 $aiDiscoveryService = new AiDiscoveryService($biblioRepository, $aiClientService, $analyticsRepository, $purchaseSuggestionRepository);
 $aiDiscoveryController = new AiDiscoveryController($aiDiscoveryService);
@@ -225,6 +227,7 @@ $router->get('/api/v1/books/{id}/availability', [$bookController, 'availability'
     $authMiddleware->optional(),
 ]);
 $router->get('/api/v1/books/{id}/cover', [$bookController, 'cover']);
+$router->get('/api/v1/items/{item_id}/image', [$engagementController, 'itemImage']);
 $router->get('/api/v1/books/{id}/citations', [$academicController, 'bookCitations'], [
     $authMiddleware->optional(),
 ]);
