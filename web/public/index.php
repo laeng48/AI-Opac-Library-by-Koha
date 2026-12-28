@@ -13,6 +13,7 @@ use App\Controllers\Api\FeedbackController;
 use App\Controllers\Api\HoldController;
 use App\Controllers\Api\KohaSyncController;
 use App\Controllers\Api\MemberController;
+use App\Controllers\Api\PurchaseSuggestionController;
 use App\Controllers\Api\SearchController;
 use App\Controllers\Api\SystemUpdateController;
 use App\Controllers\Web\PageController;
@@ -26,6 +27,7 @@ use App\Repositories\AnalyticsRepository;
 use App\Repositories\BiblioRepository;
 use App\Repositories\EngagementRepository;
 use App\Repositories\KohaSyncRepository;
+use App\Repositories\PurchaseSuggestionRepository;
 use App\Repositories\ReadingListRepository;
 use App\Repositories\UserRepository;
 use App\Services\AiClientService;
@@ -84,6 +86,7 @@ $analyticsRepository = new AnalyticsRepository($pdo);
 $readingListRepository = new ReadingListRepository($pdo);
 $academicRepository = new AcademicRepository($pdo);
 $engagementRepository = new EngagementRepository($pdo);
+$purchaseSuggestionRepository = new PurchaseSuggestionRepository($pdo);
 $citationService = new CitationService();
 
 $authMiddleware = new AuthMiddleware($sessionService);
@@ -121,6 +124,7 @@ $memberController = new MemberController($userRepository, $biblioRepository, $ai
 $holdController = new HoldController($kohaHoldService, $biblioRepository, $aiClientService, $userRepository);
 $academicController = new AcademicController($biblioRepository, $readingListRepository, $academicRepository, $citationService);
 $engagementController = new EngagementController($biblioRepository, $engagementRepository);
+$purchaseSuggestionController = new PurchaseSuggestionController($purchaseSuggestionRepository);
 
 $router = new Router();
 
@@ -145,6 +149,7 @@ if (class_exists(PageController::class)) {
         $router->get('/member/lists', [$pageController, 'memberLists'], [$authMiddleware->optional()]);
         $router->get('/member/holds', [$pageController, 'memberHolds'], [$authMiddleware->optional()]);
         $router->get('/member/checkouts', [$pageController, 'memberCheckouts'], [$authMiddleware->optional()]);
+        $router->get('/member/suggestions', [$pageController, 'memberSuggestions'], [$authMiddleware->optional()]);
     }
 
     if (method_exists($pageController, 'adminDashboard')) {
@@ -157,6 +162,7 @@ if (class_exists(PageController::class)) {
         $router->get('/admin/users', [$pageController, 'adminUsers'], [$authMiddleware->optional()]);
         $router->get('/admin/system', [$pageController, 'adminSystem'], [$authMiddleware->optional()]);
         $router->get('/admin/community', [$pageController, 'adminCommunity'], [$authMiddleware->optional()]);
+        $router->get('/admin/suggestions', [$pageController, 'adminSuggestions'], [$authMiddleware->optional()]);
     }
 }
 
@@ -363,6 +369,34 @@ $router->get('/api/v1/member/notifications', [$memberController, 'listNotificati
 $router->patch('/api/v1/member/notifications', [$memberController, 'markNotificationsRead'], [
     $csrf->middleware(),
     $authMiddleware->requireAuth(),
+]);
+
+// Batch Online Renewal & Purchase Suggestions (Patron + Admin)
+$router->post('/api/v1/member/checkouts/renew-all', [$holdController, 'renewAllMemberCheckouts'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/suggestions/isbn-lookup', [$purchaseSuggestionController, 'lookupIsbn'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/member/suggestions', [$purchaseSuggestionController, 'listMemberSuggestions'], [
+    $authMiddleware->requireAuth(),
+]);
+$router->post('/api/v1/member/suggestions', [$purchaseSuggestionController, 'createMemberSuggestion'], [
+    $engagementRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->delete('/api/v1/member/suggestions/{id}', [$purchaseSuggestionController, 'cancelMemberSuggestion'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAuth(),
+]);
+$router->get('/api/v1/admin/suggestions', [$purchaseSuggestionController, 'listAdminSuggestions'], [
+    $authMiddleware->requireAdmin(),
+]);
+$router->patch('/api/v1/admin/suggestions/{id}', [$purchaseSuggestionController, 'updateAdminSuggestion'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
 ]);
 
 // Admin APIs (Phase 1 & Phase 4 — strictly requireAdmin + CSRF on POST/PATCH)

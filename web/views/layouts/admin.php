@@ -40,6 +40,7 @@ $adminNavGroups = [
         'label' => 'ชุมชนและผู้ใช้',
         'items' => [
             ['key' => 'community', 'href' => '/admin/community', 'icon' => 'bi-chat-square-heart', 'label' => 'ข่าว & รีวิว (Community)'],
+            ['key' => 'suggestions', 'href' => '/admin/suggestions', 'icon' => 'bi-bag-check', 'label' => 'คำขอเสนอซื้อหนังสือ'],
             ['key' => 'users', 'href' => '/admin/users', 'icon' => 'bi-people', 'label' => 'จัดการผู้ใช้งาน (RBAC)'],
         ],
     ],

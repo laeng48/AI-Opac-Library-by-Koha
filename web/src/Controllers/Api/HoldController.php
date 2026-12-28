@@ -403,6 +403,72 @@ final class HoldController
         ]);
     }
 
+    /**
+     * POST /api/v1/member/checkouts/renew-all
+     * Batch-renews all eligible active checkouts in Koha for the authenticated patron.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function renewAllMemberCheckouts(array $request): Response
+    {
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+        if ($user === null) {
+            return Response::unauthorized('กรุณาเข้าสู่ระบบก่อนทำการต่ออายุการยืม');
+        }
+
+        $patronRes = $this->kohaHoldService->resolvePatron($user);
+        if (!$patronRes['ok'] || !is_array($patronRes['patron'])) {
+            return Response::error('PATRON_NOT_FOUND', 'ไม่พบข้อมูลบัญชีสมาชิกของคุณในระบบ Koha', 422);
+        }
+
+        $patronId = (int) $patronRes['patron']['patron_id'];
+        $checkoutsRes = $this->kohaHoldService->listPatronCheckouts($patronId);
+        if (!$checkoutsRes['ok']) {
+            return Response::error('ILS_UNAVAILABLE', $checkoutsRes['error'] ?? 'ไม่สามารถดึงรายการยืมจาก Koha ได้', 502);
+        }
+
+        $items = is_array($checkoutsRes['items'] ?? null) ? $checkoutsRes['items'] : [];
+        $renewedCount = 0;
+        $failedCount = 0;
+        $results = [];
+
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $cid = (int) ($item['checkout_id'] ?? 0);
+            if ($cid <= 0) {
+                continue;
+            }
+            $renewRes = $this->kohaHoldService->renewCheckout($cid, $patronId);
+            if ($renewRes['ok']) {
+                $renewedCount++;
+                $results[] = [
+                    'checkout_id' => $cid,
+                    'renewed' => true,
+                    'due_date' => is_array($renewRes['renewal'] ?? null) ? ($renewRes['renewal']['due_date'] ?? null) : null,
+                    'error' => null,
+                ];
+            } else {
+                $failedCount++;
+                $results[] = [
+                    'checkout_id' => $cid,
+                    'renewed' => false,
+                    'due_date' => null,
+                    'error' => $this->translateKohaRenewError((string) ($renewRes['error'] ?? 'ไม่สามารถต่ออายุได้')),
+                ];
+            }
+        }
+
+        return Response::success([
+            'total' => count($results),
+            'renewed_count' => $renewedCount,
+            'failed_count' => $failedCount,
+            'results' => $results,
+            'message' => sprintf('ต่ออายุสำเร็จ %d รายการ%s', $renewedCount, $failedCount > 0 ? sprintf(' (ไม่สามารถต่ออายุ %d รายการ)', $failedCount) : ''),
+        ]);
+    }
+
     private function translateKohaRenewError(string $raw): string
     {
         $lower = strtolower($raw);

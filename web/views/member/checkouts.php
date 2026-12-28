@@ -25,6 +25,9 @@ $base = rtrim($baseUrl ?? '', '/');
                 </p>
             </div>
             <div class="d-flex flex-wrap gap-2">
+                <button type="button" id="opacRenewAllBtn" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold d-none">
+                    <i class="bi bi-arrow-repeat me-1"></i>ต่ออายุทั้งหมด (Renew All)
+                </button>
                 <button type="button" id="opacRefreshCheckoutsBtn" class="btn btn-outline-primary btn-sm rounded-pill px-3">
                     <i class="bi bi-arrow-clockwise me-1"></i>รีเฟรชจาก Koha
                 </button>
@@ -86,6 +89,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var patronBanner = document.getElementById('opacCheckoutsPatronBanner');
     var warningBox = document.getElementById('opacCheckoutsWarning');
     var refreshBtn = document.getElementById('opacRefreshCheckoutsBtn');
+    var renewAllBtn = document.getElementById('opacRenewAllBtn');
 
     var linkCard = document.getElementById('opacCheckoutsKohaLinkCard');
     var closeLinkBtn = document.getElementById('opacCloseCheckoutsLinkBtn');
@@ -234,6 +238,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             if (items.length === 0) {
+                if (renewAllBtn) renewAllBtn.classList.add('d-none');
                 container.innerHTML =
                     '<div class="opac-card p-5 text-center">' +
                     '<i class="bi bi-journal-check display-5 text-success d-block mb-2"></i>' +
@@ -242,6 +247,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<a href="' + api.escapeHtml(api.url('/')) + '" class="btn btn-primary btn-sm rounded-pill px-4">ไปหน้าสืบค้นหนังสือ</a>' +
                     '</div>';
                 return;
+            }
+
+            var renewableCount = items.filter(function (it) { return it.allows_renewal !== false; }).length;
+            if (renewAllBtn) {
+                renewAllBtn.classList.toggle('d-none', renewableCount === 0);
             }
 
             var html = '<div class="opac-card overflow-hidden"><div class="table-responsive"><table class="table table-hover align-middle mb-0 small">';
@@ -308,6 +318,39 @@ document.addEventListener('DOMContentLoaded', function () {
                 api.escapeHtml((err && err.message) || 'ไม่สามารถดึงรายการยืมจากระบบ Koha ได้ในขณะนี้') +
                 '</div>';
         }
+    }
+
+    if (renewAllBtn) {
+        renewAllBtn.addEventListener('click', async function () {
+            var proceed = true;
+            if (window.Swal) {
+                var res = await window.Swal.fire({
+                    icon: 'question',
+                    title: 'ต่ออายุหนังสือทั้งหมด (Renew All)?',
+                    text: 'ระบบจะส่งคำสั่งต่ออายุรายการยืมที่สามารถต่ออายุได้ทั้งหมดไปยัง Koha พร้อมกัน',
+                    showCancelButton: true,
+                    confirmButtonText: 'ยืนยันต่ออายุทั้งหมด',
+                    cancelButtonText: 'ยกเลิก'
+                });
+                proceed = Boolean(res.isConfirmed);
+            }
+            if (!proceed) return;
+
+            var origHtml = renewAllBtn.innerHTML;
+            renewAllBtn.disabled = true;
+            renewAllBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>กำลังต่ออายุทั้งหมด...';
+            try {
+                var r = await api.post('/api/v1/member/checkouts/renew-all', {}, { silent: true });
+                var d = (r && r.data) || {};
+                api.toast(d.message || 'ดำเนินการต่ออายุทั้งหมดเรียบร้อยแล้ว', Number(d.renewed_count || 0) > 0 ? 'success' : 'warning');
+                loadCheckouts();
+            } catch (err) {
+                api.toast((err && err.message) || 'ไม่สามารถต่ออายุทั้งหมดได้', 'error');
+            } finally {
+                renewAllBtn.disabled = false;
+                renewAllBtn.innerHTML = origHtml;
+            }
+        });
     }
 
     if (refreshBtn) {

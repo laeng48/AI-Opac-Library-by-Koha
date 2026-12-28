@@ -15,6 +15,10 @@ All notable changes to **AI-Powered Library Discovery & Recommendation System (N
 - **Smart Typo & Thai-English Keyboard Layout Fixer**:
   - Added `App\Support\SmartQueryHelper` with bidirectional Thai Kedmanee ↔ US QWERTY wrong-layout detection, academic Thai-English transliteration dictionary, and UTF-8 Levenshtein fuzzy "Did You Mean?" suggestions.
   - Integrated automatic layout/transliteration recovery into `GET /api/v1/search` (with `?exact=1` override) and `GET /api/v1/search/suggest`, plus an interactive correction & "Did You Mean?" banner on Search Results.
+- **Batch Online Renewal & Patron Purchase Suggestions**:
+  - Added `POST /api/v1/member/checkouts/renew-all` and a 1-click **"ต่ออายุทั้งหมด (Renew All)"** action on `/member/checkouts` with per-item Koha renewal results.
+  - Added `database/migrations/007_purchase_suggestions.sql`, `PurchaseSuggestionRepository`, and `PurchaseSuggestionController` (`GET/POST/DELETE /api/v1/member/suggestions`, `GET /api/v1/suggestions/isbn-lookup` via OpenLibrary, and Admin RBAC `GET/PATCH /api/v1/admin/suggestions`).
+  - Added Member Purchase Suggestion portal (`/member/suggestions`), Admin approval queue (`/admin/suggestions`), navigation links, and a direct **"เสนอซื้อหนังสือเล่มนี้เข้าห้องสมุด"** CTA on Zero-Results search screens.
 
 ## [1.1.0] - 2026-12-25
 

@@ -148,7 +148,7 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
     $isSerialsActive = $active === 'serials';
     $isResourcesActive = $isCourseReservesActive || $isSerialsActive;
     $isListsActive = $active === 'lists' || $active === 'reading_lists';
-    $isMyLibraryActive = in_array($active, ['member', 'checkouts', 'holds', 'lists', 'reading_lists', 'bookmarks', 'interests', 'history'], true);
+    $isMyLibraryActive = in_array($active, ['member', 'checkouts', 'holds', 'suggestions', 'lists', 'reading_lists', 'bookmarks', 'interests', 'history'], true);
 ?>
     <!-- Top Responsive Navigation Bar -->
     <nav class="navbar navbar-expand-lg opac-navbar sticky-top">
@@ -262,6 +262,12 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                                     <a class="dropdown-item opac-dropdown-item <?= $active === 'holds' ? 'active' : '' ?>" href="<?= $e($base . '/member/holds') ?>">
                                         <span class="opac-dropdown-icon"><i class="bi bi-calendar-check"></i></span>
                                         <span class="opac-dropdown-title"><?= $e($tr('nav.holds', 'รายการจองหนังสือ', 'My Holds')) ?></span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item opac-dropdown-item <?= $active === 'suggestions' ? 'active' : '' ?>" href="<?= $e($base . '/member/suggestions') ?>">
+                                        <span class="opac-dropdown-icon"><i class="bi bi-bag-plus"></i></span>
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.suggestions', 'เสนอซื้อหนังสือ', 'Purchase Suggestions')) ?></span>
                                     </a>
                                 </li>
                                 <li><hr class="dropdown-divider my-1"></li>

@@ -610,12 +610,17 @@
         if (items.length === 0) {
             const emptyCard = document.createElement('div');
             emptyCard.className = 'opac-card p-5 text-center';
+            const suggestUrl = api.url('/member/suggestions' + (state.q ? '?title=' + encodeURIComponent(state.q) : ''));
             emptyCard.innerHTML =
                 '<i class="bi bi-search display-5 text-body-secondary d-block mb-3"></i>' +
                 '<h3 class="h5 fw-bold mb-2">ไม่พบรายการหนังสือที่ตรงกับเงื่อนไข</h3>' +
-                '<p class="small text-body-secondary mb-3">ลองปรับเปลี่ยนคำค้นหา ล้างตัวกรอง หรือสอบถามผู้ช่วยบรรณารักษ์ AI เพื่อช่วยค้นหาหัวข้อที่ใกล้เคียง</p>' +
+                '<p class="small text-body-secondary mb-3">ลองปรับเปลี่ยนคำค้นหา ล้างตัวกรอง สอบถามผู้ช่วยบรรณารักษ์ AI หรือเสนอซื้อหนังสือเล่มนี้เข้าห้องสมุด</p>' +
+                '<div class="d-flex flex-wrap justify-content-center gap-2">' +
                 '<button type="button" class="btn btn-primary btn-sm rounded-pill px-4" data-bs-toggle="offcanvas" data-bs-target="#opacAiChatDrawer">' +
-                '<i class="bi bi-stars me-1"></i>ถามผู้ช่วย AI</button>';
+                '<i class="bi bi-stars me-1"></i>ถามผู้ช่วย AI</button>' +
+                '<a href="' + api.escapeHtml(suggestUrl) + '" class="btn btn-outline-primary btn-sm rounded-pill px-4">' +
+                '<i class="bi bi-bag-plus me-1"></i>เสนอซื้อหนังสือเล่มนี้เข้าห้องสมุด</a>' +
+                '</div>';
             resultsEl.appendChild(emptyCard);
             renderPagination(0, page, limit, state);
             return;

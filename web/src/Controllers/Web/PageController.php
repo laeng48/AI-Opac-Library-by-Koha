@@ -383,6 +383,60 @@ final class PageController
     }
 
     /**
+     * GET /member/suggestions
+     *
+     * @param array<string, mixed> $request
+     */
+    public function memberSuggestions(array $request): Response
+    {
+        $query = is_array($request['query'] ?? null) ? $request['query'] : [];
+        $prefillTitle = is_string($query['title'] ?? null) ? trim($query['title']) : '';
+        $nextPath = '/member/suggestions' . ($prefillTitle !== '' ? ('?title=' . rawurlencode($prefillTitle)) : '');
+
+        $redirect = $this->requireMemberOrRedirect($request, $nextPath);
+        if ($redirect !== null) {
+            return $redirect;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderPage('member/suggestions', [
+            'title' => 'เสนอซื้อหนังสือเข้าห้องสมุด (Purchase Suggestions)',
+            'activeNav' => 'suggestions',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'prefillTitle' => $prefillTitle,
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
+     * GET /admin/suggestions
+     *
+     * @param array<string, mixed> $request
+     */
+    public function adminSuggestions(array $request): Response
+    {
+        $guard = $this->requireAdminOrRespond($request, '/admin/suggestions');
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        /** @var array<string, mixed> $user */
+        $user = $request['user'];
+        $html = $this->renderAdminPage('admin/suggestions', [
+            'title' => 'คำขอเสนอซื้อหนังสือ (Purchase Suggestions)',
+            'activeAdminNav' => 'suggestions',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
      * GET /member/history
      *
      * @param array<string, mixed> $request
