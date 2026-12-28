@@ -6,6 +6,7 @@ use App\Config\Database;
 use App\Config\Env;
 use App\Controllers\Api\AcademicController;
 use App\Controllers\Api\AdminController;
+use App\Controllers\Api\AiDiscoveryController;
 use App\Controllers\Api\AuthController;
 use App\Controllers\Api\BookController;
 use App\Controllers\Api\EngagementController;
@@ -31,6 +32,7 @@ use App\Repositories\PurchaseSuggestionRepository;
 use App\Repositories\ReadingListRepository;
 use App\Repositories\UserRepository;
 use App\Services\AiClientService;
+use App\Services\AiDiscoveryService;
 use App\Services\CitationService;
 use App\Services\IlsAvailabilityService;
 use App\Services\KohaHoldService;
@@ -125,6 +127,8 @@ $holdController = new HoldController($kohaHoldService, $biblioRepository, $aiCli
 $academicController = new AcademicController($biblioRepository, $readingListRepository, $academicRepository, $citationService);
 $engagementController = new EngagementController($biblioRepository, $engagementRepository);
 $purchaseSuggestionController = new PurchaseSuggestionController($purchaseSuggestionRepository);
+$aiDiscoveryService = new AiDiscoveryService($biblioRepository, $aiClientService, $analyticsRepository, $purchaseSuggestionRepository);
+$aiDiscoveryController = new AiDiscoveryController($aiDiscoveryService);
 
 $router = new Router();
 
@@ -140,6 +144,7 @@ if (class_exists(PageController::class)) {
     $router->get('/lists/{token}', [$pageController, 'sharedList'], [$authMiddleware->optional()]);
     $router->get('/course-reserves', [$pageController, 'courseReserves'], [$authMiddleware->optional()]);
     $router->get('/serials', [$pageController, 'serials'], [$authMiddleware->optional()]);
+    $router->get('/ai-reading-pack', [$pageController, 'aiReadingPack'], [$authMiddleware->optional()]);
 
     if (method_exists($pageController, 'memberDashboard')) {
         $router->get('/member/dashboard', [$pageController, 'memberDashboard'], [$authMiddleware->optional()]);
@@ -198,6 +203,20 @@ $router->post('/api/v1/ai/chat', [$searchController, 'chat'], [
     $chatRateLimit->handle(),
     $csrf->middleware(),
     $authMiddleware->optional(),
+]);
+$router->post('/api/v1/ai/reading-pack', [$aiDiscoveryController, 'generateReadingPack'], [
+    $chatRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/ai/compare-books', [$aiDiscoveryController, 'compareBooks'], [
+    $chatRateLimit->handle(),
+    $csrf->middleware(),
+    $authMiddleware->optional(),
+]);
+$router->post('/api/v1/admin/analytics/collection-gap-advisor', [$aiDiscoveryController, 'collectionGapAdvisor'], [
+    $csrf->middleware(),
+    $authMiddleware->requireAdmin(),
 ]);
 $router->get('/api/v1/books/{id}', [$bookController, 'show'], [
     $authMiddleware->optional(),

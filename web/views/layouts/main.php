@@ -213,6 +213,15 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                             </li>
                             <li><hr class="dropdown-divider my-2"></li>
                             <li>
+                                <a class="dropdown-item opac-dropdown-item <?= $active === 'ai_reading_pack' ? 'active' : '' ?>" href="<?= $e($base . '/ai-reading-pack') ?>">
+                                    <span class="opac-dropdown-icon opac-dropdown-icon-accent"><i class="bi bi-magic"></i></span>
+                                    <span class="opac-dropdown-text">
+                                        <span class="opac-dropdown-title"><?= $e($tr('nav.ai_reading_pack', 'จัดชุดหนังสือ AI (Reading Pack)', 'AI Reading Pack Generator')) ?></span>
+                                        <span class="opac-dropdown-sub"><?= $e($tr('nav.ai_reading_pack_desc', 'สร้างชุดหนังสือจากหัวข้อวิจัยหรือ Course Syllabus', 'Curate catalog books from a research topic or syllabus')) ?></span>
+                                    </span>
+                                </a>
+                            </li>
+                            <li>
                                 <button
                                     type="button"
                                     class="dropdown-item opac-dropdown-item"
@@ -513,6 +522,9 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
             <div id="opacCartItemsList" class="list-group list-group-flush flex-grow-1 overflow-auto"></div>
             <div id="opacCartDrawerFooter" class="p-3 border-top bg-body d-none">
                 <div class="d-grid gap-2">
+                    <button type="button" id="opacCartAiCompareBtn" class="btn btn-success btn-sm fw-semibold d-none">
+                        <i class="bi bi-layout-split me-1"></i>เปรียบเทียบหนังสือด้วย AI (2–4 เล่ม)
+                    </button>
                     <button type="button" id="opacCartExportModalBtn" class="btn btn-primary btn-sm fw-semibold">
                         <i class="bi bi-quote me-1"></i>ส่งออกบรรณานุกรม (APA / MLA / Chicago / IEEE)
                     </button>
@@ -532,6 +544,32 @@ if ($currentUser !== null && !empty($currentUser['faculty'])) {
                             <i class="bi bi-trash me-1"></i>ล้างตะกร้า
                         </button>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reusable Batch Citation Export Modal -->
+    <div class="modal fade" id="opacAiCompareModal" tabindex="-1" aria-labelledby="opacAiCompareModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="opacAiCompareModalLabel">
+                            <i class="bi bi-stars text-primary me-1"></i>เปรียบเทียบหนังสือในตะกร้าด้วย AI (AI Book Comparator)
+                        </h5>
+                        <div class="small text-body-secondary">วิเคราะห์ความแตกต่าง ระดับความยาก ขอบเขตเนื้อหา และความเหมาะสมจากข้อมูลบรรณานุกรมจริง</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+                </div>
+                <div class="modal-body" id="opacAiCompareBody" aria-live="polite">
+                    <div class="text-center py-5 text-body-secondary small">
+                        <div class="spinner-border text-primary mb-2" role="status"></div>
+                        <div>กำลังให้ AI วิเคราะห์เปรียบเทียบหนังสือ...</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ปิด</button>
                 </div>
             </div>
         </div>

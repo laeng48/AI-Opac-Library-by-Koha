@@ -154,6 +154,7 @@
     function renderCartDrawer(cart) {
         const listEl = document.getElementById('opacCartItemsList');
         const footerEl = document.getElementById('opacCartDrawerFooter');
+        const compareBtn = document.getElementById('opacCartAiCompareBtn');
         if (!listEl) return;
 
         if (!Array.isArray(cart) || cart.length === 0) {
@@ -164,10 +165,12 @@
                 '<div class="small">กดปุ่ม "+ ตะกร้า" ที่การ์ดหนังสือหรือหน้ารายละเอียดเพื่อรวบรวมหนังสือสำหรับพิมพ์หรือส่งออกบรรณานุกรม</div>' +
                 '</div>';
             if (footerEl) footerEl.classList.add('d-none');
+            if (compareBtn) compareBtn.classList.add('d-none');
             return;
         }
 
         if (footerEl) footerEl.classList.remove('d-none');
+        if (compareBtn) compareBtn.classList.toggle('d-none', cart.length < 2);
         listEl.innerHTML = '';
 
         cart.forEach(function (item) {
@@ -542,6 +545,7 @@
         const printBtn = document.getElementById('opacCartPrintBtn');
         const clearBtn = document.getElementById('opacCartClearBtn');
         const exportModalBtn = document.getElementById('opacCartExportModalBtn');
+        const aiCompareBtn = document.getElementById('opacCartAiCompareBtn');
         const exportBibBtn = document.getElementById('opacCartExportBibtexBtn');
         const exportRisBtn = document.getElementById('opacCartExportRisBtn');
 
@@ -554,6 +558,77 @@
                 clearCart();
             });
         }
+        if (aiCompareBtn) {
+            aiCompareBtn.addEventListener('click', async function () {
+                const ids = getCart().map(function (i) { return i.id; }).slice(0, 4);
+                if (ids.length < 2) {
+                    api.toast('กรุณาเพิ่มหนังสืออย่างน้อย 2 เล่มลงตะกร้าเพื่อเปรียบเทียบ', 'warning');
+                    return;
+                }
+                const modalEl = document.getElementById('opacAiCompareModal');
+                const bodyEl = document.getElementById('opacAiCompareBody');
+                if (!modalEl || !bodyEl) return;
+
+                bodyEl.innerHTML =
+                    '<div class="text-center py-5 text-body-secondary small">' +
+                    '<div class="spinner-border text-primary mb-2" role="status"></div>' +
+                    '<div>กำลังให้ AI วิเคราะห์เปรียบเทียบหนังสือ ' + ids.length + ' เล่ม...</div></div>';
+
+                if (window.bootstrap && window.bootstrap.Modal) {
+                    window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+
+                try {
+                    const res = await api.post('/api/v1/ai/compare-books', { biblio_ids: ids }, { silent: true });
+                    const d = (res && res.data) || {};
+                    const books = Array.isArray(d.books) ? d.books : [];
+                    if (books.length < 2) {
+                        bodyEl.innerHTML = '<div class="alert alert-warning small mb-0">ไม่พบข้อมูลหนังสือเพียงพอสำหรับการเปรียบเทียบ</div>';
+                        return;
+                    }
+
+                    let html = '';
+                    if (d.summary) {
+                        html += '<div class="alert alert-light border small mb-3"><strong>สรุปภาพรวม:</strong> ' + api.escapeHtml(d.summary) + '</div>';
+                    }
+                    html += '<div class="table-responsive"><table class="table table-bordered align-top small mb-3">';
+                    html += '<thead class="table-light"><tr><th style="width: 150px;">หัวข้อเปรียบเทียบ</th>';
+                    books.forEach(function (b) {
+                        html += '<th><a href="' + api.escapeHtml(api.url('/books/' + Number(b.id))) + '" class="text-decoration-none">' +
+                            api.escapeHtml(b.title || '') + '</a>' +
+                            '<div class="fw-normal text-body-secondary mt-1">' + api.escapeHtml(b.author || '') +
+                            (b.pub_year ? ' (' + api.escapeHtml(String(b.pub_year)) + ')' : '') + '</div></th>';
+                    });
+                    html += '</tr></thead><tbody>';
+
+                    const rows = [
+                        ['ระดับความยาก', 'difficulty_level'],
+                        ['ขอบเขตเนื้อหา', 'scope'],
+                        ['ความทันสมัย', 'recency'],
+                        ['จุดเด่น', 'strengths'],
+                        ['เหมาะกับใคร', 'best_for'],
+                        ['เลขเรียกหนังสือ', 'call_number'],
+                    ];
+                    rows.forEach(function (r) {
+                        html += '<tr><th class="table-light">' + r[0] + '</th>';
+                        books.forEach(function (b) {
+                            const val = String(b[r[1]] || '-');
+                            html += '<td>' + (r[1] === 'call_number' && val !== '-' ? '<code>' + api.escapeHtml(val) + '</code>' : api.escapeHtml(val)) + '</td>';
+                        });
+                        html += '</tr>';
+                    });
+                    html += '</tbody></table></div>';
+
+                    if (d.recommendation) {
+                        html += '<div class="alert alert-primary small mb-0"><i class="bi bi-lightbulb-fill me-1"></i><strong>คำแนะนำในการเลือกอ่าน:</strong> ' + api.escapeHtml(d.recommendation) + '</div>';
+                    }
+                    bodyEl.innerHTML = html;
+                } catch (err) {
+                    bodyEl.innerHTML = '<div class="alert alert-danger small mb-0">' + api.escapeHtml((err && err.message) || 'ไม่สามารถเปรียบเทียบหนังสือได้ในขณะนี้') + '</div>';
+                }
+            });
+        }
+
         if (exportModalBtn) {
             exportModalBtn.addEventListener('click', function () {
                 const ids = getCart().map(function (i) { return i.id; });

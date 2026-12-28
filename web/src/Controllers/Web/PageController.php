@@ -277,6 +277,26 @@ final class PageController
     }
 
     /**
+     * GET /ai-reading-pack
+     *
+     * @param array<string, mixed> $request
+     */
+    public function aiReadingPack(array $request): Response
+    {
+        $user = is_array($request['user'] ?? null) ? $request['user'] : null;
+
+        $html = $this->renderPage('public/ai-reading-pack', [
+            'title' => 'จัดชุดหนังสือ AI (AI Reading Pack Generator)',
+            'activeNav' => 'ai_reading_pack',
+            'user' => $user,
+            'locale' => $this->resolveLocale($request),
+            'extraScripts' => [],
+        ]);
+
+        return Response::html($html, 200);
+    }
+
+    /**
      * GET /login
      *
      * @param array<string, mixed> $request

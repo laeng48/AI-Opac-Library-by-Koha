@@ -119,6 +119,7 @@ $testClasses = [
     \Tests\QrSlipAndKioskTest::class,
     \Tests\SmartQueryHelperTest::class,
     \Tests\PurchaseSuggestionAndRenewAllTest::class,
+    \Tests\AiDiscoveryFeaturesTest::class,
 ];
 
 $totalTests = 0;

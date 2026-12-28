@@ -19,6 +19,10 @@ All notable changes to **AI-Powered Library Discovery & Recommendation System (N
   - Added `POST /api/v1/member/checkouts/renew-all` and a 1-click **"ต่ออายุทั้งหมด (Renew All)"** action on `/member/checkouts` with per-item Koha renewal results.
   - Added `database/migrations/007_purchase_suggestions.sql`, `PurchaseSuggestionRepository`, and `PurchaseSuggestionController` (`GET/POST/DELETE /api/v1/member/suggestions`, `GET /api/v1/suggestions/isbn-lookup` via OpenLibrary, and Admin RBAC `GET/PATCH /api/v1/admin/suggestions`).
   - Added Member Purchase Suggestion portal (`/member/suggestions`), Admin approval queue (`/admin/suggestions`), navigation links, and a direct **"เสนอซื้อหนังสือเล่มนี้เข้าห้องสมุด"** CTA on Zero-Results search screens.
+- **Next-Gen Grounded AI Discovery Suite (Reading Pack, Book Comparator & Collection Gap Advisor)**:
+  - **AI Reading Pack Generator** (`GET /ai-reading-pack`, `POST /api/v1/ai/reading-pack`): Curates 100% real catalog books from a research topic or Course Syllabus into 3 progressive tiers (Foundations → Core & Deep Dive → Applied & Research) with 1-click Save as Shareable Reading List, Add All to Cart, and Batch Citation Export.
+  - **AI Book Comparator** (`POST /api/v1/ai/compare-books`): Side-by-side comparison modal right inside the Book Cart drawer (for 2–4 selected books) comparing difficulty level, scope, recency, strengths, and best-for recommendations.
+  - **AI Collection Gap Advisor** (`POST /api/v1/admin/analytics/collection-gap-advisor`): Integrated into Admin Zero-Result Queries (`/admin/zero-results`) to cluster missed searches and pending purchase suggestions into prioritized acquisition recommendations for librarians.
 
 ## [1.1.0] - 2026-12-25
 
